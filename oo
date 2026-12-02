@@ -1,0 +1,1780 @@
+-- ============================================================================
+-- UCHIHA-INSPIRED COMPLETE SUSANOO — DIVINE CHAKRA WARRIOR (CharFX Master)
+-- ID: uchiha_complete_susanoo | ~3.5x Giant Articulated 3D Samurai Warrior
+-- Features: Skeleton-to-Armor 6-Phase Awakening, 12-Stud Chakra Sword & Spin
+--           Flourish, Chakra Dominance Special, Divine Ascension Ultimate,
+--           30s Preview, Auto-CharFX Registration, Respawn & Zero-Leak Cleanup
+-- ============================================================================
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
+local CoreGui = game:GetService("CoreGui")
+
+local LocalPlayer = Players.LocalPlayer
+if not LocalPlayer then
+	Players:GetPropertyChangedSignal("LocalPlayer"):Wait()
+	LocalPlayer = Players.LocalPlayer
+end
+
+local GLOBAL_KEY = "_ZaynCharFX_UchihaCompleteSusanoo"
+if _G[GLOBAL_KEY] and typeof(_G[GLOBAL_KEY].DestroyAll) == "function" then
+	pcall(_G[GLOBAL_KEY].DestroyAll)
+end
+
+-- ----------------------------------------------------------------------------
+-- 1. PALETTE & CATALOG METADATA
+-- ----------------------------------------------------------------------------
+local PALETTE = {
+	DeepRoyalPurple = Color3.fromRGB(48, 12, 92),
+	DarkViolet = Color3.fromRGB(24, 8, 46),
+	ElectricPurple = Color3.fromRGB(152, 42, 255),
+	CrimsonViolet = Color3.fromRGB(195, 22, 118),
+	BrightMagenta = Color3.fromRGB(255, 58, 225),
+	IceWhite = Color3.fromRGB(242, 240, 255),
+	VoidMask = Color3.fromRGB(9, 4, 18),
+	ArmorTrim = Color3.fromRGB(185, 78, 255),
+}
+
+local FX_ENTRY = {
+	Id = "uchiha_complete_susanoo",
+	Name = "Complete Susanoo — Divine Chakra Warrior",
+	Category = "GuardianFX",
+	Rarity = "LEGENDARY SHINOBI",
+	Price = 1000,
+	PreviewDuration = 30,
+	Description = "Gigantic ~3.5x spectral chakra samurai warrior with skeleton-to-armor awakening, 12-stud chakra sword & spinning flourish, Chakra Dominance special, and Divine Susanoo Ascension ultimate.",
+}
+
+-- ----------------------------------------------------------------------------
+-- 2. GEOMETRY & WELD UTILITIES
+-- ----------------------------------------------------------------------------
+local function getPlayerRoot(character)
+	if not character then
+		return nil
+	end
+	return character:FindFirstChild("HumanoidRootPart")
+		or character:FindFirstChild("UpperTorso")
+		or character:FindFirstChild("Torso")
+end
+
+local function makePart(parent, name, size, color, material, transparency, shape)
+	local p = Instance.new("Part")
+	p.Name = name
+	p.Shape = shape or Enum.PartType.Block
+	p.Size = size
+	p.Color = color
+	p.Material = material or Enum.Material.SmoothPlastic
+	p.Transparency = transparency or 0.15
+	p.Anchored = false
+	p.CanCollide = false
+	p.CanTouch = false
+	p.CanQuery = false
+	p.Massless = true
+	p.CastShadow = false
+	p.TopSurface = Enum.SurfaceType.Smooth
+	p.BottomSurface = Enum.SurfaceType.Smooth
+	p.Parent = parent
+	return p
+end
+
+local function addMesh(part, meshType, scale)
+	local m = Instance.new("SpecialMesh")
+	m.MeshType = meshType
+	m.Scale = scale or Vector3.one
+	m.Parent = part
+	return m
+end
+
+local function weldPart(part0, part1, c0)
+	local w = Instance.new("Weld")
+	w.Part0 = part0
+	w.Part1 = part1
+	w.C0 = c0 or CFrame.identity
+	w.Parent = part1
+	return w
+end
+
+-- ----------------------------------------------------------------------------
+-- 3. COMPLETE SUSANOO CONTROLLER CLASS
+-- ----------------------------------------------------------------------------
+local CompleteSusanooFX = {}
+CompleteSusanooFX.__index = CompleteSusanooFX
+
+function CompleteSusanooFX.new(character, options)
+	options = options or {}
+	local self = setmetatable({}, CompleteSusanooFX)
+
+	self.Character = character
+	self.IsPreview = options.IsPreview == true
+	self.PreviewSeconds = options.PreviewSeconds or FX_ENTRY.PreviewDuration
+	self.Destroyed = false
+	self.State = "Summon" -- "Summon" | "Idle" | "Special" | "Ultimate" | "Dismiss"
+	self.StateTime = 0
+	self.GlobalTime = 0
+	self.NextHeadTurn = math.random(4, 7)
+	self.HeadTargetYaw = 0
+	self.HeadCurrentYaw = 0
+
+	self.Connections = {}
+	self.Pieces = {} -- { Part, Weld, BaseC0, ExplodeDir, Group, BaseTrans, BaseColor, BaseMat, IsEdge, IsVein, Flashed }
+	self.SkeletonPieces = {}
+	self.SwordPieces = {}
+	self.SwordRunes = {}
+	self.SwordTrails = {}
+	self.MoveTrails = {}
+	self.EyeParts = {}
+	self.FingerJoints = { Left = {}, Right = {} }
+	self.TempSummonObjects = {}
+	self.TempUltimateObjects = {}
+	self.FlourishRings = {}
+
+	local root = getPlayerRoot(character)
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	if not root or not humanoid then
+		self.Destroyed = true
+		return self
+	end
+	self.PlayerRoot = root
+	self.Humanoid = humanoid
+
+	-- Spawn anchored-root model in workspace so it never drags/collides with player
+	local model = Instance.new("Model")
+	model.Name = "CharFX_CompleteSusanooWarrior"
+	model.Parent = workspace
+	self.Model = model
+
+	local initCF = root.CFrame * CFrame.new(0, 5.8, 6.8)
+	local sRoot = makePart(model, "SusanooRoot", Vector3.new(0.4, 0.4, 0.4), PALETTE.ElectricPurple, Enum.Material.SmoothPlastic, 1)
+	sRoot.Anchored = true
+	sRoot.CFrame = initCF
+	self.SusanooRoot = sRoot
+	self.CurrentCF = initCF
+
+	-- Build full articulated anatomy, armor, helmet, chakra sword, & effects
+	self:_buildSkeletonAndJoints()
+	self:_buildWarriorHelmet()
+	self:_buildSamuraiArmor()
+	self:_buildMassiveChakraSword()
+	self:_buildEffectsAndWaves()
+	self:_bindRenderLoop()
+
+	-- Kick off 6.4s 6-phase Complete Susanoo Awakening
+	self:PlayAwakening()
+
+	-- Support 30-second local preview auto-dismiss
+	if self.IsPreview then
+		task.delay(self.PreviewSeconds, function()
+			if not self.Destroyed and self.State ~= "Dismiss" then
+				self:PlayDismiss(function()
+					self:Destroy()
+				end)
+			end
+		end)
+	end
+
+	return self
+end
+
+function CompleteSusanooFX:_regPiece(part, parentPivot, baseC0, explodeDir, group, isEdge, isVein)
+	local w = weldPart(parentPivot, part, baseC0)
+	local entry = {
+		Part = part,
+		Weld = w,
+		BaseC0 = baseC0,
+		ExplodeDir = explodeDir or Vector3.new(0, 1, 0),
+		Group = group,
+		BaseTrans = part.Transparency,
+		BaseColor = part.Color,
+		BaseMat = part.Material,
+		IsEdge = isEdge == true,
+		IsVein = isVein == true,
+		Flashed = false,
+	}
+	table.insert(self.Pieces, entry)
+	if group == "Skeleton" then
+		table.insert(self.SkeletonPieces, entry)
+	elseif group == "Sword" then
+		table.insert(self.SwordPieces, entry)
+	end
+	return entry
+end
+
+-- ----------------------------------------------------------------------------
+-- 3A. SPECTRAL SKELETON & ARTICULATED JOINTS
+-- ----------------------------------------------------------------------------
+function CompleteSusanooFX:_buildSkeletonAndJoints()
+	local skelFolder = Instance.new("Folder")
+	skelFolder.Name = "SpectralSkeleton"
+	skelFolder.Parent = self.Model
+
+	-- Central Torso Pivot
+	local torsoPivot = makePart(skelFolder, "TorsoPivot", Vector3.new(0.3, 0.3, 0.3), PALETTE.ElectricPurple, Enum.Material.SmoothPlastic, 1)
+	self.TorsoWeld = weldPart(self.SusanooRoot, torsoPivot, CFrame.identity)
+	self.TorsoPivot = torsoPivot
+
+	-- Semi-transparent spectral inner body core (gives solid presence behind armor)
+	local spectralTorso = makePart(skelFolder, "SpectralInnerTorso", Vector3.new(3.8, 5.2, 2.3), PALETTE.ElectricPurple, Enum.Material.ForceField, 0.25)
+	self:_regPiece(spectralTorso, torsoPivot, CFrame.new(0, 0.4, 0), Vector3.new(0, 0.2, 0), "Skeleton", false, true)
+	self.SpectralInnerTorso = spectralTorso
+
+	-- Spine vertebrae
+	for v = 1, 5 do
+		local vert = makePart(skelFolder, "SpineVertebra_" .. v, Vector3.new(0.95, 0.72, 1.05), PALETTE.BrightMagenta, Enum.Material.Neon, 0.22)
+		self:_regPiece(vert, torsoPivot, CFrame.new(0, 2.4 - (v * 0.95), 0.75), Vector3.new(0, 0, 1.2), "Skeleton", false, true)
+	end
+
+	-- Giant Spectral Rib Cage (4 curved pairs)
+	for r = 1, 4 do
+		local yPos = 2.05 - (r * 0.92)
+		local width = 4.6 - (r * 0.38)
+		for side = -1, 1, 2 do
+			local rib = makePart(skelFolder, "SpectralRib_" .. r .. "_" .. side, Vector3.new(width * 0.46, 0.36, 2.5), PALETTE.ElectricPurple, Enum.Material.Neon, 0.25)
+			local c0 = CFrame.new(side * (width * 0.28), yPos, -0.1) * CFrame.Angles(math.rad(6), side * math.rad(-18), side * math.rad(-8))
+			self:_regPiece(rib, torsoPivot, c0, Vector3.new(side * 1.4, 0, -0.8), "Skeleton", false, true)
+		end
+	end
+
+	-- Large Embedded Chest Chakra Core
+	local chestCoreOuter = makePart(skelFolder, "ChestCoreOuter", Vector3.new(1.75, 1.75, 1.15), PALETTE.CrimsonViolet, Enum.Material.Neon, 0.12, Enum.PartType.Ball)
+	self:_regPiece(chestCoreOuter, torsoPivot, CFrame.new(0, 1.15, -1.25), Vector3.new(0, 0.2, -1.6), "Skeleton", true, true)
+	self.ChestCoreOuter = chestCoreOuter
+
+	local chestCoreInner = makePart(skelFolder, "ChestCoreInner", Vector3.new(0.95, 0.95, 0.95), PALETTE.IceWhite, Enum.Material.Neon, 0.04, Enum.PartType.Ball)
+	self:_regPiece(chestCoreInner, torsoPivot, CFrame.new(0, 1.15, -1.38), Vector3.new(0, 0.2, -1.8), "Skeleton", true, true)
+	self.ChestCoreInner = chestCoreInner
+
+	local chestLight = Instance.new("PointLight")
+	chestLight.Name = "ChestChakraLight"
+	chestLight.Color = PALETTE.BrightMagenta
+	chestLight.Range = 22
+	chestLight.Brightness = 2.2
+	chestLight.Parent = chestCoreInner
+	self.ChestLight = chestLight
+
+	-- Clavicle / Shoulder Bone Bar
+	local clavicle = makePart(skelFolder, "SpectralClavicle", Vector3.new(7.4, 0.55, 0.85), PALETTE.ElectricPurple, Enum.Material.Neon, 0.25)
+	self:_regPiece(clavicle, torsoPivot, CFrame.new(0, 2.55, 0.05), Vector3.new(0, 0.8, 0), "Skeleton", false, true)
+
+	-- Articulated Joint Pivots
+	local headPivot = makePart(skelFolder, "HeadPivot", Vector3.new(0.3, 0.3, 0.3), PALETTE.ElectricPurple, Enum.Material.SmoothPlastic, 1)
+	self.HeadBaseC0 = CFrame.new(0, 3.65, -0.15)
+	self.HeadWeld = weldPart(torsoPivot, headPivot, self.HeadBaseC0)
+	self.HeadPivot = headPivot
+
+	local leftShoulder = makePart(skelFolder, "LeftShoulderPivot", Vector3.new(0.3, 0.3, 0.3), PALETTE.ElectricPurple, Enum.Material.SmoothPlastic, 1)
+	self.LeftShoulderBaseC0 = CFrame.new(-4.15, 2.35, 0)
+	self.LeftShoulderWeld = weldPart(torsoPivot, leftShoulder, self.LeftShoulderBaseC0)
+	self.LeftShoulderPivot = leftShoulder
+
+	local rightShoulder = makePart(skelFolder, "RightShoulderPivot", Vector3.new(0.3, 0.3, 0.3), PALETTE.ElectricPurple, Enum.Material.SmoothPlastic, 1)
+	self.RightShoulderBaseC0 = CFrame.new(4.15, 2.35, 0)
+	self.RightShoulderWeld = weldPart(torsoPivot, rightShoulder, self.RightShoulderBaseC0)
+	self.RightShoulderPivot = rightShoulder
+
+	local leftElbow = makePart(skelFolder, "LeftElbowPivot", Vector3.new(0.3, 0.3, 0.3), PALETTE.ElectricPurple, Enum.Material.SmoothPlastic, 1)
+	self.LeftElbowBaseC0 = CFrame.new(-0.45, -3.55, -0.3)
+	self.LeftElbowWeld = weldPart(leftShoulder, leftElbow, self.LeftElbowBaseC0)
+	self.LeftElbowPivot = leftElbow
+
+	local rightElbow = makePart(skelFolder, "RightElbowPivot", Vector3.new(0.3, 0.3, 0.3), PALETTE.ElectricPurple, Enum.Material.SmoothPlastic, 1)
+	self.RightElbowBaseC0 = CFrame.new(0.45, -3.55, -0.3)
+	self.RightElbowWeld = weldPart(rightShoulder, rightElbow, self.RightElbowBaseC0)
+	self.RightElbowPivot = rightElbow
+
+	local leftHand = makePart(skelFolder, "LeftHandPivot", Vector3.new(0.3, 0.3, 0.3), PALETTE.ElectricPurple, Enum.Material.SmoothPlastic, 1)
+	self.LeftHandBaseC0 = CFrame.new(0, -3.15, -0.65)
+	self.LeftHandWeld = weldPart(leftElbow, leftHand, self.LeftHandBaseC0)
+	self.LeftHandPivot = leftHand
+
+	local rightHand = makePart(skelFolder, "RightHandPivot", Vector3.new(0.3, 0.3, 0.3), PALETTE.ElectricPurple, Enum.Material.SmoothPlastic, 1)
+	self.RightHandBaseC0 = CFrame.new(0, -3.15, -0.65)
+	self.RightHandWeld = weldPart(rightElbow, rightHand, self.RightHandBaseC0)
+	self.RightHandPivot = rightHand
+
+	local waistPivot = makePart(skelFolder, "WaistPivot", Vector3.new(0.3, 0.3, 0.3), PALETTE.ElectricPurple, Enum.Material.SmoothPlastic, 1)
+	self.WaistBaseC0 = CFrame.new(0, -2.55, 0)
+	self.WaistWeld = weldPart(torsoPivot, waistPivot, self.WaistBaseC0)
+	self.WaistPivot = waistPivot
+
+	-- Spectral Arm Bones & Skeletal Hands (Phase 2 visible before armor locks in)
+	for side = -1, 1, 2 do
+		local sPivot = (side == -1) and leftShoulder or rightShoulder
+		local ePivot = (side == -1) and leftElbow or rightElbow
+		local hPivot = (side == -1) and leftHand or rightHand
+		local sideKey = (side == -1) and "Left" or "Right"
+
+		local humerus = makePart(skelFolder, "SpectralHumerus_" .. sideKey, Vector3.new(0.85, 3.3, 0.85), PALETTE.ElectricPurple, Enum.Material.ForceField, 0.22)
+		self:_regPiece(humerus, sPivot, CFrame.new(side * 0.25, -1.75, -0.1), Vector3.new(side * 1.4, 0, 0), "Skeleton", false, true)
+
+		local radiusBone = makePart(skelFolder, "SpectralForearmBone_" .. sideKey, Vector3.new(0.75, 3.0, 0.75), PALETTE.ElectricPurple, Enum.Material.ForceField, 0.22)
+		self:_regPiece(radiusBone, ePivot, CFrame.new(0, -1.55, -0.3) * CFrame.Angles(math.rad(-12), 0, 0), Vector3.new(side * 1.5, -0.5, -0.6), "Skeleton", false, true)
+
+		local skelPalm = makePart(skelFolder, "SpectralPalm_" .. sideKey, Vector3.new(1.35, 1.25, 0.95), PALETTE.BrightMagenta, Enum.Material.ForceField, 0.2)
+		self:_regPiece(skelPalm, hPivot, CFrame.identity, Vector3.new(side * 1.6, -0.8, -0.8), "Skeleton", false, true)
+	end
+
+	-- Spectral Skull Base
+	local skull = makePart(skelFolder, "SpectralSkull", Vector3.new(1.75, 2.05, 1.85), PALETTE.ElectricPurple, Enum.Material.ForceField, 0.22)
+	addMesh(skull, Enum.MeshType.Sphere, Vector3.new(1, 1, 1))
+	self:_regPiece(skull, headPivot, CFrame.new(0, 0.85, 0), Vector3.new(0, 1.4, 0), "Skeleton", false, true)
+end
+
+-- ----------------------------------------------------------------------------
+-- 3B. LEGENDARY WARRIOR SAMURAI HELMET
+-- ----------------------------------------------------------------------------
+function CompleteSusanooFX:_buildWarriorHelmet()
+	local helmFolder = Instance.new("Folder")
+	helmFolder.Name = "LegendarySamuraiHelmet"
+	helmFolder.Parent = self.Model
+
+	-- Dark Recessed Face Void Opening
+	local faceVoid = makePart(helmFolder, "FaceOpeningVoid", Vector3.new(1.55, 1.15, 0.55), PALETTE.VoidMask, Enum.Material.SmoothPlastic, 0.05)
+	self:_regPiece(faceVoid, self.HeadPivot, CFrame.new(0, 0.72, -0.82), Vector3.new(0, 0.6, -1.5), "Helmet", false, false)
+
+	-- Layered Brow / Forehead Armor
+	local brow1 = makePart(helmFolder, "ForeheadPlateLower", Vector3.new(2.25, 0.52, 1.35), PALETTE.DarkViolet, Enum.Material.Metal, 0.1)
+	self:_regPiece(brow1, self.HeadPivot, CFrame.new(0, 1.38, -0.58) * CFrame.Angles(math.rad(14), 0, 0), Vector3.new(0, 1.5, -1.4), "Helmet", false, false)
+
+	local browTrim = makePart(helmFolder, "ForeheadEdgeGlow", Vector3.new(2.3, 0.1, 0.16), PALETTE.BrightMagenta, Enum.Material.Neon, 0.08)
+	self:_regPiece(browTrim, self.HeadPivot, CFrame.new(0, 1.18, -1.18), Vector3.new(0, 1.4, -1.8), "Helmet", true, true)
+
+	-- Angular Samurai Kabuto Crest Dome
+	local dome = makePart(helmFolder, "KabutoArmorDome", Vector3.new(2.45, 1.35, 2.55), PALETTE.DeepRoyalPurple, Enum.Material.Metal, 0.14)
+	addMesh(dome, Enum.MeshType.Sphere, Vector3.new(1, 1, 1))
+	self:_regPiece(dome, self.HeadPivot, CFrame.new(0, 1.62, 0.12), Vector3.new(0, 2.0, 0.2), "Helmet", false, false)
+
+	-- Glowing Forehead Energy Symbol (Diamond Chakra Crest)
+	local symbol = makePart(helmFolder, "ForeheadChakraSymbol", Vector3.new(0.48, 0.85, 0.22), PALETTE.IceWhite, Enum.Material.Neon, 0.05)
+	addMesh(symbol, Enum.MeshType.Wedge, Vector3.new(1, 1, 1))
+	self:_regPiece(symbol, self.HeadPivot, CFrame.new(0, 1.65, -1.18), Vector3.new(0, 1.8, -1.8), "Helmet", true, true)
+
+	-- Detailed Menpo Jaw Guard & Sharp Cheek Armor
+	local jaw = makePart(helmFolder, "SamuraiJawGuard", Vector3.new(1.65, 0.58, 0.92), PALETTE.DarkViolet, Enum.Material.Metal, 0.08)
+	self:_regPiece(jaw, self.HeadPivot, CFrame.new(0, 0.12, -0.78) * CFrame.Angles(math.rad(-14), 0, 0), Vector3.new(0, -0.4, -1.4), "Helmet", false, false)
+
+	for side = -1, 1, 2 do
+		-- Sharp cheek guard
+		local cheek = makePart(helmFolder, "CheekArmor_" .. side, Vector3.new(0.48, 1.35, 1.45), PALETTE.DeepRoyalPurple, Enum.Material.Metal, 0.12)
+		addMesh(cheek, Enum.MeshType.Wedge, Vector3.new(1, 1, 1))
+		self:_regPiece(
+			cheek,
+			self.HeadPivot,
+			CFrame.new(side * 1.12, 0.58, -0.22) * CFrame.Angles(0, side * math.rad(16), side * math.rad(-12)),
+			Vector3.new(side * 1.6, 0.4, -0.5),
+			"Helmet",
+			false,
+			false
+		)
+
+		-- Samurai neck wing plates (Fukigaeshi)
+		local wingFlap = makePart(helmFolder, "HelmetNeckFlap_" .. side, Vector3.new(0.55, 1.85, 2.05), PALETTE.DarkViolet, Enum.Material.Metal, 0.12)
+		self:_regPiece(
+			wingFlap,
+			self.HeadPivot,
+			CFrame.new(side * 1.38, 0.72, 0.38) * CFrame.Angles(math.rad(10), side * math.rad(22), side * math.rad(-18)),
+			Vector3.new(side * 1.9, 0.6, 0.5),
+			"Helmet",
+			false,
+			false
+		)
+
+		-- Two Distinctive Long Curved Horn Extensions
+		local horn1 = makePart(helmFolder, "HelmetHornBase_" .. side, Vector3.new(0.38, 2.35, 0.42), PALETTE.DeepRoyalPurple, Enum.Material.Metal, 0.08)
+		addMesh(horn1, Enum.MeshType.Wedge, Vector3.new(1, 1, 1))
+		self:_regPiece(
+			horn1,
+			self.HeadPivot,
+			CFrame.new(side * 1.15, 2.35, -0.78) * CFrame.Angles(math.rad(-14), 0, side * math.rad(-34)),
+			Vector3.new(side * 2.0, 2.2, -0.9),
+			"Helmet",
+			false,
+			false
+		)
+
+		local horn2 = makePart(helmFolder, "HelmetHornTip_" .. side, Vector3.new(0.28, 2.05, 0.32), PALETTE.BrightMagenta, Enum.Material.Neon, 0.12)
+		addMesh(horn2, Enum.MeshType.Wedge, Vector3.new(1, 1, 1))
+		self:_regPiece(
+			horn2,
+			self.HeadPivot,
+			CFrame.new(side * 2.05, 3.72, -1.02) * CFrame.Angles(math.rad(-20), 0, side * math.rad(-14)),
+			Vector3.new(side * 2.8, 3.0, -1.2),
+			"Helmet",
+			true,
+			true
+		)
+
+		-- Deeply Recessed Glowing Eyes (Crimson-Magenta / Ice-White center)
+		local eyeGlow = makePart(helmFolder, "SusanooEye_" .. side, Vector3.new(0.46, 0.18, 0.14), PALETTE.IceWhite, Enum.Material.Neon, 0.02)
+		self:_regPiece(
+			eyeGlow,
+			self.HeadPivot,
+			CFrame.new(side * 0.42, 0.78, -1.08) * CFrame.Angles(0, 0, side * math.rad(14)),
+			Vector3.new(side * 0.4, 0.8, -1.6),
+			"Helmet",
+			true,
+			false
+		)
+		table.insert(self.EyeParts, eyeGlow)
+	end
+
+	local eyeLight = Instance.new("PointLight")
+	eyeLight.Name = "EyeChakraLight"
+	eyeLight.Color = PALETTE.BrightMagenta
+	eyeLight.Range = 12
+	eyeLight.Brightness = 1.6
+	eyeLight.Parent = faceVoid
+	self.EyeLight = eyeLight
+end
+
+-- ----------------------------------------------------------------------------
+-- 3C. LAYERED SAMURAI BODY, SHOULDER, ARM, WAIST & LEG ARMOR
+-- ----------------------------------------------------------------------------
+function CompleteSusanooFX:_buildSamuraiArmor()
+	local armorFolder = Instance.new("Folder")
+	armorFolder.Name = "CompleteSamuraiArmor"
+	armorFolder.Parent = self.Model
+
+	-- 1. OVERLAPPING CHEST ARMOR & ENERGY VEINS
+	for side = -1, 1, 2 do
+		local chestMain = makePart(armorFolder, "ChestMainPlate_" .. side, Vector3.new(2.25, 2.45, 1.35), PALETTE.DarkViolet, Enum.Material.Metal, 0.12)
+		self:_regPiece(
+			chestMain,
+			self.TorsoPivot,
+			CFrame.new(side * 1.48, 1.25, -0.95) * CFrame.Angles(math.rad(8), side * math.rad(-18), side * math.rad(-6)),
+			Vector3.new(side * 2.4, 0.6, -1.8),
+			"Chest",
+			false,
+			false
+		)
+
+		local chestUpper = makePart(armorFolder, "ChestCollarPlate_" .. side, Vector3.new(2.35, 0.72, 1.45), PALETTE.DeepRoyalPurple, Enum.Material.Metal, 0.14)
+		self:_regPiece(
+			chestUpper,
+			self.TorsoPivot,
+			CFrame.new(side * 1.52, 2.48, -0.78) * CFrame.Angles(math.rad(20), side * math.rad(-14), side * math.rad(-12)),
+			Vector3.new(side * 2.5, 1.4, -1.5),
+			"Chest",
+			false,
+			false
+		)
+
+		local chestTrim = makePart(armorFolder, "ChestOutline_" .. side, Vector3.new(2.32, 0.12, 0.18), PALETTE.ElectricPurple, Enum.Material.Neon, 0.08)
+		self:_regPiece(
+			chestTrim,
+			self.TorsoPivot,
+			CFrame.new(side * 1.48, 2.28, -1.48) * CFrame.Angles(0, side * math.rad(-18), side * math.rad(-6)),
+			Vector3.new(side * 2.5, 0.9, -2.0),
+			"Chest",
+			true,
+			true
+		)
+
+		-- Layered abdominal plates
+		for a = 1, 2 do
+			local ab = makePart(armorFolder, "AbdomenLayer_" .. side .. "_" .. a, Vector3.new(1.65 - a * 0.12, 0.85, 1.05), PALETTE.DarkViolet, Enum.Material.Metal, 0.12)
+			self:_regPiece(
+				ab,
+				self.TorsoPivot,
+				CFrame.new(side * 0.98, -0.45 - (a * 0.82), -0.82) * CFrame.Angles(math.rad(-8), side * math.rad(-10), 0),
+				Vector3.new(side * 1.8, -0.4 * a, -1.4),
+				"Chest",
+				false,
+				false
+			)
+		end
+
+		-- Heavy armored back wing-plates framing chakra spine
+		local backArmor = makePart(armorFolder, "BackArmorPlate_" .. side, Vector3.new(2.05, 3.25, 0.95), PALETTE.DarkViolet, Enum.Material.Metal, 0.14)
+		addMesh(backArmor, Enum.MeshType.Wedge, Vector3.new(1, 1, 1))
+		self:_regPiece(
+			backArmor,
+			self.TorsoPivot,
+			CFrame.new(side * 1.75, 1.15, 1.25) * CFrame.Angles(0, side * math.rad(18), side * math.rad(14)),
+			Vector3.new(side * 2.6, 0.7, 1.9),
+			"Chest",
+			false,
+			false
+		)
+	end
+
+	-- 2. MASSIVE OVERLAPPING SAMURAI SHOULDER GUARDS, ARMS & 5-FINGER GAUNTLETS
+	local function buildArmArmor(side, sPivot, ePivot, hPivot, sideKey)
+		-- 3-Tier Overlapping Pauldrons (Sode)
+		for tier = 1, 3 do
+			local w = 2.95 - (tier * 0.22)
+			local pColor = (tier == 2) and PALETTE.DeepRoyalPurple or PALETTE.DarkViolet
+			local pauldron = makePart(armorFolder, "ShoulderGuard_" .. sideKey .. "_" .. tier, Vector3.new(w, 0.78, 2.75 - tier * 0.18), pColor, Enum.Material.Metal, 0.1)
+			self:_regPiece(
+				pauldron,
+				sPivot,
+				CFrame.new(side * (0.72 + tier * 0.24), 1.35 - (tier * 0.62), 0) * CFrame.Angles(0, 0, side * math.rad(-26 - tier * 6)),
+				Vector3.new(side * (2.6 + tier * 0.5), 1.6 - tier * 0.3, 0),
+				"Shoulders",
+				false,
+				false
+			)
+
+			local pEdge = makePart(armorFolder, "ShoulderEdge_" .. sideKey .. "_" .. tier, Vector3.new(w + 0.08, 0.11, 2.8 - tier * 0.18), PALETTE.ElectricPurple, Enum.Material.Neon, 0.1)
+			self:_regPiece(
+				pEdge,
+				sPivot,
+				CFrame.new(side * (0.72 + tier * 0.24), 0.96 - (tier * 0.62), 0) * CFrame.Angles(0, 0, side * math.rad(-26 - tier * 6)),
+				Vector3.new(side * (2.7 + tier * 0.5), 1.5 - tier * 0.3, 0),
+				"Shoulders",
+				true,
+				true
+			)
+		end
+
+		-- Swept Shoulder Fin / Horn Extension
+		local sFin = makePart(armorFolder, "ShoulderBladeFin_" .. sideKey, Vector3.new(0.45, 2.55, 0.65), PALETTE.CrimsonViolet, Enum.Material.Neon, 0.16)
+		addMesh(sFin, Enum.MeshType.Wedge, Vector3.new(1, 1, 1))
+		self:_regPiece(
+			sFin,
+			sPivot,
+			CFrame.new(side * 2.05, 1.85, 0.18) * CFrame.Angles(0, 0, side * math.rad(-36)),
+			Vector3.new(side * 3.4, 2.4, 0.2),
+			"Shoulders",
+			true,
+			true
+		)
+
+		-- Upper Arm Armor & Elbow Guard
+		local bicep = makePart(armorFolder, "UpperArmArmor_" .. sideKey, Vector3.new(1.55, 2.85, 1.55), PALETTE.DeepRoyalPurple, Enum.Material.Metal, 0.14)
+		self:_regPiece(bicep, sPivot, CFrame.new(side * 0.28, -1.75, -0.1), Vector3.new(side * 2.0, -0.5, 0), "Arms", false, false)
+
+		local elbowGuard = makePart(armorFolder, "ElbowSpike_" .. sideKey, Vector3.new(1.65, 1.05, 1.75), PALETTE.DarkViolet, Enum.Material.Metal, 0.1)
+		addMesh(elbowGuard, Enum.MeshType.Wedge, Vector3.new(1, 1, 1))
+		self:_regPiece(elbowGuard, ePivot, CFrame.new(side * 0.25, 0.1, 0.45) * CFrame.Angles(math.rad(15), 0, 0), Vector3.new(side * 2.2, 0, 1.0), "Arms", false, false)
+
+		-- Segmented Forearm Armor (2 heavy gauntlets + energy fin)
+		local vambrace1 = makePart(armorFolder, "ForearmArmorUpper_" .. sideKey, Vector3.new(1.75, 1.75, 1.82), PALETTE.DarkViolet, Enum.Material.Metal, 0.1)
+		self:_regPiece(vambrace1, ePivot, CFrame.new(0, -1.05, -0.25) * CFrame.Angles(math.rad(-12), 0, 0), Vector3.new(side * 2.1, -0.7, -0.9), "Arms", false, false)
+
+		local vambrace2 = makePart(armorFolder, "ForearmArmorLower_" .. sideKey, Vector3.new(1.65, 1.45, 1.75), PALETTE.DeepRoyalPurple, Enum.Material.Metal, 0.12)
+		self:_regPiece(vambrace2, ePivot, CFrame.new(0, -2.25, -0.48) * CFrame.Angles(math.rad(-14), 0, 0), Vector3.new(side * 2.2, -1.1, -1.1), "Arms", false, false)
+
+		local armFin = makePart(armorFolder, "ForearmChakraEdge_" .. sideKey, Vector3.new(0.24, 2.75, 0.72), PALETTE.BrightMagenta, Enum.Material.Neon, 0.1)
+		addMesh(armFin, Enum.MeshType.Wedge, Vector3.new(1, 1, 1))
+		self:_regPiece(armFin, ePivot, CFrame.new(side * 0.95, -1.65, -0.15) * CFrame.Angles(math.rad(-12), 0, 0), Vector3.new(side * 2.8, -0.9, -0.6), "Arms", true, true)
+
+		-- Fast-Movement Chakra Trails on Forearm Fins
+		local a0 = Instance.new("Attachment")
+		a0.Position = Vector3.new(0, 1.1, 0)
+		a0.Parent = armFin
+		local a1 = Instance.new("Attachment")
+		a1.Position = Vector3.new(0, -1.1, 0)
+		a1.Parent = armFin
+
+		local tr = Instance.new("Trail")
+		tr.Attachment0 = a0
+		tr.Attachment1 = a1
+		tr.Lifetime = 0.48
+		tr.Enabled = false
+		tr.LightEmission = 1
+		tr.Color = ColorSequence.new({
+			ColorSequenceKeypoint.new(0, PALETTE.IceWhite),
+			ColorSequenceKeypoint.new(0.45, PALETTE.BrightMagenta),
+			ColorSequenceKeypoint.new(1, PALETTE.ElectricPurple),
+		})
+		tr.Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.15),
+			NumberSequenceKeypoint.new(1, 1),
+		})
+		tr.Parent = armFin
+		table.insert(self.MoveTrails, tr)
+
+		-- Large Armored Hand + 5 Individually Articulated Fingers
+		local handArmor = makePart(armorFolder, "GauntletBack_" .. sideKey, Vector3.new(1.58, 1.38, 1.15), PALETTE.DarkViolet, Enum.Material.Metal, 0.1)
+		self:_regPiece(handArmor, hPivot, CFrame.identity, Vector3.new(side * 2.2, -1.2, -1.3), "Arms", false, false)
+
+		-- 4 Front Fingers
+		for f = 1, 4 do
+			local xOff = (f - 2.5) * 0.36
+			local finger = makePart(armorFolder, "ArmoredFinger_" .. sideKey .. "_" .. f, Vector3.new(0.28, 1.05, 0.30), PALETTE.DeepRoyalPurple, Enum.Material.Metal, 0.12)
+			local fC0 = CFrame.new(xOff, -0.98, -0.22) * CFrame.Angles(math.rad(18), 0, 0)
+			local fEntry = self:_regPiece(finger, hPivot, fC0, Vector3.new(side * 2.4, -1.6, -1.6), "Arms", false, false)
+			table.insert(self.FingerJoints[sideKey], { Entry = fEntry, IsThumb = false, Index = f })
+		end
+
+		-- Opposable Thumb
+		local thumb = makePart(armorFolder, "ArmoredThumb_" .. sideKey, Vector3.new(0.32, 0.88, 0.34), PALETTE.DeepRoyalPurple, Enum.Material.Metal, 0.12)
+		local thumbC0 = CFrame.new(-side * 0.85, -0.45, -0.35) * CFrame.Angles(math.rad(22), 0, side * math.rad(34))
+		local tEntry = self:_regPiece(thumb, hPivot, thumbC0, Vector3.new(side * 2.0, -1.3, -1.6), "Arms", false, false)
+		table.insert(self.FingerJoints[sideKey], { Entry = tEntry, IsThumb = true, Index = 5 })
+	end
+
+	buildArmArmor(-1, self.LeftShoulderPivot, self.LeftElbowPivot, self.LeftHandPivot, "Left")
+	buildArmArmor(1, self.RightShoulderPivot, self.RightElbowPivot, self.RightHandPivot, "Right")
+
+	-- 3. LAYERED WAIST ARMOR & HANGING SAMURAI TASSETS
+	local belt = makePart(armorFolder, "WaistBeltArmor", Vector3.new(4.15, 0.85, 2.55), PALETTE.DarkViolet, Enum.Material.Metal, 0.1)
+	self:_regPiece(belt, self.WaistPivot, CFrame.identity, Vector3.new(0, -0.8, 0), "Waist", false, false)
+
+	local beltGem = makePart(armorFolder, "WaistChakraSeal", Vector3.new(0.92, 0.92, 0.35), PALETTE.CrimsonViolet, Enum.Material.Neon, 0.08)
+	addMesh(beltGem, Enum.MeshType.Sphere, Vector3.new(1, 1, 1))
+	self:_regPiece(beltGem, self.WaistPivot, CFrame.new(0, 0, -1.32), Vector3.new(0, -0.8, -1.8), "Waist", true, true)
+
+	local frontApron = makePart(armorFolder, "FrontWaistPlate", Vector3.new(1.55, 2.35, 0.35), PALETTE.DeepRoyalPurple, Enum.Material.Metal, 0.12)
+	self:_regPiece(frontApron, self.WaistPivot, CFrame.new(0, -1.55, -1.25) * CFrame.Angles(math.rad(-10), 0, 0), Vector3.new(0, -1.5, -2.0), "Waist", false, false)
+
+	for side = -1, 1, 2 do
+		local tasset = makePart(armorFolder, "HangingTasset_" .. side, Vector3.new(1.65, 2.55, 1.95), PALETTE.DarkViolet, Enum.Material.Metal, 0.12)
+		addMesh(tasset, Enum.MeshType.Wedge, Vector3.new(1, 1, 1))
+		self:_regPiece(
+			tasset,
+			self.WaistPivot,
+			CFrame.new(side * 1.92, -1.45, -0.05) * CFrame.Angles(0, 0, side * math.rad(-16)),
+			Vector3.new(side * 2.5, -1.2, 0),
+			"Waist",
+			false,
+			false
+		)
+
+		-- 4. HEAVY THIGH, SEGMENTED KNEE, SHIN & FOOT ARMOR
+		local thigh = makePart(armorFolder, "ThighArmor_" .. side, Vector3.new(1.75, 2.95, 1.85), PALETTE.DeepRoyalPurple, Enum.Material.Metal, 0.14)
+		self:_regPiece(thigh, self.WaistPivot, CFrame.new(side * 1.38, -2.05, 0), Vector3.new(side * 1.6, -1.8, 0), "Legs", false, false)
+
+		local knee = makePart(armorFolder, "SegmentedKneeGuard_" .. side, Vector3.new(1.45, 1.25, 1.15), PALETTE.DarkViolet, Enum.Material.Metal, 0.08)
+		addMesh(knee, Enum.MeshType.Wedge, Vector3.new(1, 1, 1))
+		self:_regPiece(knee, self.WaistPivot, CFrame.new(side * 1.42, -3.55, -0.82), Vector3.new(side * 1.7, -2.2, -1.4), "Legs", false, false)
+
+		local kneeGem = makePart(armorFolder, "KneeVein_" .. side, Vector3.new(0.45, 0.72, 0.25), PALETTE.ElectricPurple, Enum.Material.Neon, 0.08)
+		self:_regPiece(kneeGem, self.WaistPivot, CFrame.new(side * 1.42, -3.55, -1.35), Vector3.new(side * 1.7, -2.2, -1.8), "Legs", true, true)
+
+		local shin = makePart(armorFolder, "ShinArmor_" .. side, Vector3.new(1.55, 3.15, 1.68), PALETTE.DarkViolet, Enum.Material.Metal, 0.14)
+		self:_regPiece(shin, self.WaistPivot, CFrame.new(side * 1.48, -5.25, 0.12), Vector3.new(side * 1.8, -2.8, 0.2), "Legs", false, false)
+
+		local foot = makePart(armorFolder, "ArmoredFoot_" .. side, Vector3.new(1.72, 0.92, 2.65), PALETTE.DeepRoyalPurple, Enum.Material.Metal, 0.12)
+		self:_regPiece(foot, self.WaistPivot, CFrame.new(side * 1.52, -7.05, -0.45), Vector3.new(side * 1.9, -3.5, -0.8), "Legs", false, false)
+	end
+end
+
+-- ----------------------------------------------------------------------------
+-- 3D. MASSIVE ~12-STUD CHAKRA SWORD WITH DEDICATED SPIN ATTACHMENT
+-- ----------------------------------------------------------------------------
+function CompleteSusanooFX:_buildMassiveChakraSword()
+	local swordFolder = Instance.new("Folder")
+	swordFolder.Name = "MassiveChakraSword"
+	swordFolder.Parent = self.Model
+	self.SwordFolder = swordFolder
+
+	-- Dedicated Sword Grip Pivot welded to RightHandPivot (enables spinning flourish + portal summon)
+	local swordPivot = makePart(swordFolder, "SwordGripPivot", Vector3.new(0.3, 0.3, 0.3), PALETTE.BrightMagenta, Enum.Material.SmoothPlastic, 1)
+	self.SwordBaseC0 = CFrame.new(0, -0.65, -0.45) * CFrame.Angles(math.rad(-82), 0, 0)
+	self.SwordWeld = weldPart(self.RightHandPivot, swordPivot, self.SwordBaseC0)
+	self.SwordPivot = swordPivot
+
+	-- Elaborate Handle & Pommel
+	local handle = makePart(swordFolder, "SwordHandle", Vector3.new(0.42, 2.45, 0.42), PALETTE.DarkViolet, Enum.Material.Metal, 0.05)
+	self:_regPiece(handle, swordPivot, CFrame.new(0, -0.45, 0), Vector3.new(0, -1, 0), "Sword", false, false)
+
+	local pommel = makePart(swordFolder, "SwordPommel", Vector3.new(0.68, 0.68, 0.68), PALETTE.CrimsonViolet, Enum.Material.Neon, 0.08, Enum.PartType.Ball)
+	self:_regPiece(pommel, swordPivot, CFrame.new(0, -1.78, 0), Vector3.new(0, -1.8, 0), "Sword", true, true)
+
+	-- Large Decorative Samurai Tsuba Crossguard
+	local guardMain = makePart(swordFolder, "SwordCrossguard", Vector3.new(2.75, 0.48, 0.92), PALETTE.DeepRoyalPurple, Enum.Material.Metal, 0.08)
+	self:_regPiece(guardMain, swordPivot, CFrame.new(0, 0.92, 0), Vector3.new(0, 0.2, 0), "Sword", false, false)
+
+	for side = -1, 1, 2 do
+		local guardWing = makePart(swordFolder, "GuardWing_" .. side, Vector3.new(0.95, 0.85, 0.45), PALETTE.BrightMagenta, Enum.Material.Neon, 0.12)
+		addMesh(guardWing, Enum.MeshType.Wedge, Vector3.new(1, 1, 1))
+		self:_regPiece(guardWing, swordPivot, CFrame.new(side * 1.55, 1.15, 0) * CFrame.Angles(0, 0, side * math.rad(-28)), Vector3.new(side * 1.4, 0.5, 0), "Sword", true, true)
+	end
+
+	-- Broad Spectral Outer Blade + Luminous Central Core Line (~10.5 studs blade length)
+	local outerBlade = makePart(swordFolder, "SpectralOuterBlade", Vector3.new(1.55, 9.2, 0.24), PALETTE.DarkViolet, Enum.Material.SmoothPlastic, 0.18)
+	self:_regPiece(outerBlade, swordPivot, CFrame.new(0, 5.75, 0), Vector3.new(0, 2.2, 0), "Sword", false, false)
+
+	local bladeEdgeL = makePart(swordFolder, "ChakraBladeEdgeL", Vector3.new(0.28, 9.35, 0.28), PALETTE.ElectricPurple, Enum.Material.Neon, 0.08)
+	self:_regPiece(bladeEdgeL, swordPivot, CFrame.new(-0.82, 5.75, 0), Vector3.new(-1.2, 2.2, 0), "Sword", true, true)
+
+	local bladeEdgeR = makePart(swordFolder, "ChakraBladeEdgeR", Vector3.new(0.28, 9.35, 0.28), PALETTE.BrightMagenta, Enum.Material.Neon, 0.08)
+	self:_regPiece(bladeEdgeR, swordPivot, CFrame.new(0.82, 5.75, 0), Vector3.new(1.2, 2.2, 0), "Sword", true, true)
+
+	local centralCore = makePart(swordFolder, "LuminousBladeCoreLine", Vector3.new(0.36, 9.55, 0.34), PALETTE.IceWhite, Enum.Material.Neon, 0.04)
+	self:_regPiece(centralCore, swordPivot, CFrame.new(0, 5.85, 0), Vector3.new(0, 2.5, 0), "Sword", true, true)
+	self.SwordCoreLine = centralCore
+
+	-- Tapered Angular Blade Tip
+	local tipOuter = makePart(swordFolder, "SwordTipOuter", Vector3.new(1.65, 2.45, 0.26), PALETTE.ElectricPurple, Enum.Material.Neon, 0.12)
+	addMesh(tipOuter, Enum.MeshType.Wedge, Vector3.new(1, 1, 1))
+	self:_regPiece(tipOuter, swordPivot, CFrame.new(0, 11.45, 0), Vector3.new(0, 3.8, 0), "Sword", true, true)
+
+	-- 6 Sequential Glowing Geometric Inscriptions (Handle -> Tip Animated Energy Flow)
+	for idx = 1, 6 do
+		local yPos = 1.9 + (idx - 1) * 1.48
+		local rune = makePart(swordFolder, "ChakraRune_" .. idx, Vector3.new(0.95, 0.22, 0.38), PALETTE.BrightMagenta, Enum.Material.Neon, 0.12)
+		self:_regPiece(rune, swordPivot, CFrame.new(0, yPos, 0) * CFrame.Angles(0, 0, math.rad(idx % 2 == 0 and 18 or -18)), Vector3.new(0, idx * 0.4, 0), "Sword", true, true)
+		table.insert(self.SwordRunes, rune)
+	end
+
+	-- Dual Blade Trails (active during idle flickers, spin flourish, & ultimate)
+	local tipAtt = Instance.new("Attachment")
+	tipAtt.Position = Vector3.new(0, 12.2, 0)
+	tipAtt.Parent = swordPivot
+
+	local midAtt = Instance.new("Attachment")
+	midAtt.Position = Vector3.new(0, 6.2, 0)
+	midAtt.Parent = swordPivot
+
+	local baseAtt = Instance.new("Attachment")
+	baseAtt.Position = Vector3.new(0, 1.4, 0)
+	baseAtt.Parent = swordPivot
+
+	local outerTrail = Instance.new("Trail")
+	outerTrail.Attachment0 = tipAtt
+	outerTrail.Attachment1 = baseAtt
+	outerTrail.Lifetime = 0.55
+	outerTrail.Enabled = false
+	outerTrail.LightEmission = 1
+	outerTrail.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, PALETTE.IceWhite),
+		ColorSequenceKeypoint.new(0.35, PALETTE.BrightMagenta),
+		ColorSequenceKeypoint.new(0.75, PALETTE.ElectricPurple),
+		ColorSequenceKeypoint.new(1, PALETTE.DeepRoyalPurple),
+	})
+	outerTrail.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.08),
+		NumberSequenceKeypoint.new(1, 1),
+	})
+	outerTrail.Parent = swordPivot
+	table.insert(self.SwordTrails, outerTrail)
+
+	local innerTrail = Instance.new("Trail")
+	innerTrail.Attachment0 = tipAtt
+	innerTrail.Attachment1 = midAtt
+	innerTrail.Lifetime = 0.38
+	innerTrail.Enabled = false
+	innerTrail.LightEmission = 1
+	innerTrail.Color = ColorSequence.new(PALETTE.IceWhite, PALETTE.CrimsonViolet)
+	innerTrail.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.04),
+		NumberSequenceKeypoint.new(1, 1),
+	})
+	innerTrail.Parent = swordPivot
+	table.insert(self.SwordTrails, innerTrail)
+
+	-- Drifting glowing particles from the chakra blade
+	local bladePE = Instance.new("ParticleEmitter")
+	bladePE.Name = "ChakraBladeEmbers"
+	bladePE.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, PALETTE.IceWhite),
+		ColorSequenceKeypoint.new(0.5, PALETTE.BrightMagenta),
+		ColorSequenceKeypoint.new(1, PALETTE.ElectricPurple),
+	})
+	bladePE.Size = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.14),
+		NumberSequenceKeypoint.new(1, 0),
+	})
+	bladePE.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.12),
+		NumberSequenceKeypoint.new(1, 1),
+	})
+	bladePE.Lifetime = NumberRange.new(0.6, 1.3)
+	bladePE.Rate = 22
+	bladePE.Speed = NumberRange.new(1.2, 3.6)
+	bladePE.SpreadAngle = Vector2.new(90, 90)
+	bladePE.LightEmission = 1
+	bladePE.Parent = midAtt
+	self.BladeEmitter = bladePE
+
+	local swordLight = Instance.new("PointLight")
+	swordLight.Name = "SwordChakraLight"
+	swordLight.Color = PALETTE.ElectricPurple
+	swordLight.Range = 20
+	swordLight.Brightness = 1.8
+	swordLight.Parent = centralCore
+	self.SwordLight = swordLight
+end
+
+-- ----------------------------------------------------------------------------
+-- 3E. AMBIENT CHAKRA PARTICLES, SWEEP RING & ENERGY WAVES
+-- ----------------------------------------------------------------------------
+function CompleteSusanooFX:_buildEffectsAndWaves()
+	local fxFolder = Instance.new("Folder")
+	fxFolder.Name = "ChakraWavesAndFX"
+	fxFolder.Parent = self.Model
+	self.FxFolder = fxFolder
+
+	-- Head-to-Feet Awakening Sweep Ring
+	local sweepRing = makePart(fxFolder, "HeadToFeetSweepRing", Vector3.new(0.3, 0.3, 0.3), PALETTE.BrightMagenta, Enum.Material.Neon, 1, Enum.PartType.Cylinder)
+	addMesh(sweepRing, Enum.MeshType.Cylinder, Vector3.new(0.18, 28, 28))
+	self.SweepWeld = weldPart(self.TorsoPivot, sweepRing, CFrame.new(0, 5.5, 0) * CFrame.Angles(0, 0, math.rad(90)))
+	self.SweepRing = sweepRing
+
+	-- Circular Expanding Chakra Pulse Wave
+	local wave = makePart(fxFolder, "ChakraShockwave", Vector3.new(0.3, 0.3, 0.3), PALETTE.ElectricPurple, Enum.Material.Neon, 1, Enum.PartType.Ball)
+	local waveMesh = addMesh(wave, Enum.MeshType.Sphere, Vector3.new(0.1, 0.08, 0.1))
+	weldPart(self.TorsoPivot, wave, CFrame.new(0, 0.6, 0))
+	self.WavePart = wave
+	self.WaveMesh = waveMesh
+
+	-- Layered Flourish Chakra Rings around upper body (activated on sword spins)
+	for r = 1, 3 do
+		local ring = makePart(fxFolder, "FlourishChakraRing_" .. r, Vector3.new(0.3, 0.3, 0.3), (r == 2) and PALETTE.BrightMagenta or PALETTE.ElectricPurple, Enum.Material.Neon, 1, Enum.PartType.Cylinder)
+		local rMesh = addMesh(ring, Enum.MeshType.Cylinder, Vector3.new(0.08, 24 + r * 8, 24 + r * 8))
+		local rWeld = weldPart(self.TorsoPivot, ring, CFrame.new(0, 0.6 + (r - 2) * 1.4, 0) * CFrame.Angles(math.rad((r - 2) * 18), 0, math.rad(90)))
+		table.insert(self.FlourishRings, { Part = ring, Mesh = rMesh, Weld = rWeld, Index = r })
+	end
+
+	-- Rising Body Chakra Flames / Particles
+	local att = Instance.new("Attachment")
+	att.Position = Vector3.new(0, -1.5, 0)
+	att.Parent = self.TorsoPivot
+
+	local bodyPE = Instance.new("ParticleEmitter")
+	bodyPE.Name = "SusanooChakraAura"
+	bodyPE.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, PALETTE.IceWhite),
+		ColorSequenceKeypoint.new(0.3, PALETTE.BrightMagenta),
+		ColorSequenceKeypoint.new(0.7, PALETTE.ElectricPurple),
+		ColorSequenceKeypoint.new(1, PALETTE.DeepRoyalPurple),
+	})
+	bodyPE.Size = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.16),
+		NumberSequenceKeypoint.new(0.5, 0.42),
+		NumberSequenceKeypoint.new(1, 0),
+	})
+	bodyPE.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.2),
+		NumberSequenceKeypoint.new(0.75, 0.5),
+		NumberSequenceKeypoint.new(1, 1),
+	})
+	bodyPE.Lifetime = NumberRange.new(1.1, 2.0)
+	bodyPE.Rate = 26
+	bodyPE.Speed = NumberRange.new(2.2, 5.2)
+	bodyPE.SpreadAngle = Vector2.new(110, 110)
+	bodyPE.Acceleration = Vector3.new(0, 6, 0)
+	bodyPE.LightEmission = 1
+	bodyPE.Parent = att
+	self.BodyEmitter = bodyPE
+end
+
+function CompleteSusanooFX:_emitWave(color, maxScale, duration)
+	if self.Destroyed or not self.WavePart then
+		return
+	end
+	self.WavePart.Color = color or PALETTE.ElectricPurple
+	self.WavePart.Transparency = 0.08
+	self.WaveMesh.Scale = Vector3.new(1, 0.14, 1)
+	TweenService:Create(
+		self.WaveMesh,
+		TweenInfo.new(duration or 0.95, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+		{ Scale = Vector3.new(maxScale or 62, 0.22, maxScale or 62) }
+	):Play()
+	TweenService:Create(
+		self.WavePart,
+		TweenInfo.new(duration or 0.95, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+		{ Transparency = 1 }
+	):Play()
+end
+
+function CompleteSusanooFX:_setSwordTrails(enabled)
+	for _, tr in ipairs(self.SwordTrails) do
+		tr.Enabled = enabled
+	end
+end
+
+function CompleteSusanooFX:_clearList(list)
+	for i = #list, 1, -1 do
+		local o = list[i]
+		if o and o.Parent then
+			pcall(function()
+				o:Destroy()
+			end)
+		end
+		list[i] = nil
+	end
+end
+
+-- ----------------------------------------------------------------------------
+-- 4. SUMMON — 6-PHASE COMPLETE SUSANOO AWAKENING (6.4s)
+-- ----------------------------------------------------------------------------
+function CompleteSusanooFX:PlayAwakening()
+	if self.Destroyed then
+		return
+	end
+	self:_clearList(self.TempSummonObjects)
+	self:_clearList(self.TempUltimateObjects)
+	self.State = "Summon"
+	self.StateTime = 0
+
+	for _, piece in ipairs(self.Pieces) do
+		piece.Flashed = false
+		piece.Part.Transparency = 1
+	end
+	self:_setSwordTrails(false)
+
+	local sFolder = Instance.new("Folder")
+	sFolder.Name = "AwakeningPortalAndSeal"
+	sFolder.Parent = self.Model
+	table.insert(self.TempSummonObjects, sFolder)
+
+	-- Phase 1: Large circular chakra seal beneath player + rotating rings + rising silhouette
+	local groundSeal = makePart(sFolder, "GroundChakraSeal", Vector3.new(0.25, 0.25, 0.25), PALETTE.ElectricPurple, Enum.Material.Neon, 0.15, Enum.PartType.Cylinder)
+	local gsMesh = addMesh(groundSeal, Enum.MeshType.Cylinder, Vector3.new(0.06, 1, 1))
+	groundSeal.Anchored = true
+	groundSeal.CFrame = self.PlayerRoot.CFrame * CFrame.new(0, -2.85, 0) * CFrame.Angles(0, 0, math.rad(90))
+	TweenService:Create(gsMesh, TweenInfo.new(0.75, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
+		Scale = Vector3.new(0.06, 72, 72),
+	}):Play()
+	self.GroundSeal = groundSeal
+
+	local silhouette = makePart(sFolder, "RisingSpectralSilhouette", Vector3.new(7.5, 16, 4.5), PALETTE.ElectricPurple, Enum.Material.ForceField, 0.35)
+	silhouette.Anchored = true
+	silhouette.CFrame = self.CurrentCF * CFrame.new(0, -1, 0)
+	self.AwakeningSilhouette = silhouette
+
+	if self.BodyEmitter then
+		self.BodyEmitter:Emit(65)
+	end
+
+	-- Phase 4: Head-to-feet energy sweep at 3.2s
+	task.delay(3.2, function()
+		if self.Destroyed or self.State ~= "Summon" then
+			return
+		end
+		if silhouette.Parent then
+			TweenService:Create(silhouette, TweenInfo.new(0.55), { Transparency = 1 }):Play()
+		end
+		self.SweepRing.Transparency = 0.08
+		self.SweepWeld.C0 = CFrame.new(0, 6.0, 0) * CFrame.Angles(0, 0, math.rad(90))
+		TweenService:Create(self.SweepWeld, TweenInfo.new(0.75, Enum.EasingStyle.Quad, Enum.EasingDirection.InOut), {
+			C0 = CFrame.new(0, -7.8, 0) * CFrame.Angles(0, 0, math.rad(90)),
+		}):Play()
+		task.delay(0.75, function()
+			if not self.Destroyed then
+				self.SweepRing.Transparency = 1
+			end
+		end)
+	end)
+
+	-- Phase 5: Open glowing dimensional portal beside guardian for sword manifestation (3.9s)
+	task.delay(3.9, function()
+		if self.Destroyed or self.State ~= "Summon" then
+			return
+		end
+		local swPortal = makePart(sFolder, "SwordDimensionalPortal", Vector3.new(0.3, 0.3, 0.3), PALETTE.BrightMagenta, Enum.Material.Neon, 0.15, Enum.PartType.Cylinder)
+		local spMesh = addMesh(swPortal, Enum.MeshType.Cylinder, Vector3.new(0.08, 1, 1))
+		weldPart(self.TorsoPivot, swPortal, CFrame.new(7.2, 0.5, -1.8) * CFrame.Angles(0, math.rad(25), 0))
+		TweenService:Create(spMesh, TweenInfo.new(0.45, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
+			Scale = Vector3.new(0.08, 24, 24),
+		}):Play()
+		if self.BladeEmitter then
+			self.BladeEmitter:Emit(55)
+		end
+
+		task.delay(0.85, function()
+			if swPortal.Parent then
+				TweenService:Create(swPortal, TweenInfo.new(0.4), { Transparency = 1 }):Play()
+			end
+		end)
+	end)
+
+	-- Phase 6: Legendary Sword Spin Flourish (4.7s -> 5.95s) + Final Awakening Pulse
+	task.delay(4.7, function()
+		if self.Destroyed or self.State ~= "Summon" then
+			return
+		end
+		self:_setSwordTrails(true)
+		for _, fr in ipairs(self.FlourishRings) do
+			TweenService:Create(fr.Part, TweenInfo.new(0.25), { Transparency = 0.22 }):Play()
+		end
+		if self.BladeEmitter then
+			self.BladeEmitter:Emit(70)
+		end
+	end)
+
+	task.delay(5.95, function()
+		if self.Destroyed or self.State ~= "Summon" then
+			return
+		end
+		for _, fr in ipairs(self.FlourishRings) do
+			TweenService:Create(fr.Part, TweenInfo.new(0.4), { Transparency = 1 }):Play()
+		end
+		-- Final Awakening: Chest core circular energy pulse + ground seal flash
+		self:_emitWave(PALETTE.BrightMagenta, 72, 1.0)
+		if self.BodyEmitter then
+			self.BodyEmitter:Emit(85)
+		end
+		if groundSeal.Parent then
+			groundSeal.Color = PALETTE.IceWhite
+			TweenService:Create(groundSeal, TweenInfo.new(0.5), { Transparency = 1 }):Play()
+		end
+	end)
+
+	task.delay(6.5, function()
+		self:_clearList(self.TempSummonObjects)
+		if not self.Destroyed and self.State == "Summon" then
+			self:_setSwordTrails(false)
+			self.State = "Idle"
+		end
+	end)
+end
+
+-- ----------------------------------------------------------------------------
+-- 5. SPECIAL — CHAKRA DOMINANCE (3.8s Dramatic Sword Flourish)
+-- ----------------------------------------------------------------------------
+function CompleteSusanooFX:PlayChakraDominance()
+	if self.Destroyed or self.State == "Dismiss" or self.State == "Ultimate" then
+		return
+	end
+	self.State = "Special"
+	self.StateTime = 0
+
+	task.delay(1.1, function()
+		if self.Destroyed or self.State ~= "Special" then
+			return
+		end
+		self:_setSwordTrails(true)
+		for _, fr in ipairs(self.FlourishRings) do
+			TweenService:Create(fr.Part, TweenInfo.new(0.22), { Transparency = 0.18 }):Play()
+		end
+		if self.BladeEmitter then
+			self.BladeEmitter:Emit(65)
+		end
+	end)
+
+	task.delay(2.55, function()
+		if self.Destroyed or self.State ~= "Special" then
+			return
+		end
+		self:_emitWave(PALETTE.BrightMagenta, 76, 1.05)
+		if self.BodyEmitter then
+			self.BodyEmitter:Emit(95)
+		end
+		for _, fr in ipairs(self.FlourishRings) do
+			TweenService:Create(fr.Part, TweenInfo.new(0.45), { Transparency = 1 }):Play()
+		end
+	end)
+
+	task.delay(3.85, function()
+		if not self.Destroyed and self.State == "Special" then
+			self:_setSwordTrails(false)
+			self.State = "Idle"
+		end
+	end)
+end
+
+-- ----------------------------------------------------------------------------
+-- 6. ULTIMATE — DIVINE SUSANOO ASCENSION (8.4s Major Transformation)
+-- ----------------------------------------------------------------------------
+function CompleteSusanooFX:PlayDivineAscension()
+	if self.Destroyed or self.State == "Dismiss" then
+		return
+	end
+	self:_clearList(self.TempUltimateObjects)
+	self.State = "Ultimate"
+	self.StateTime = 0
+
+	local ultFolder = Instance.new("Folder")
+	ultFolder.Name = "DivineSusanooAscension"
+	ultFolder.Parent = self.Model
+	table.insert(self.TempUltimateObjects, ultFolder)
+
+	-- Phase 1: Giant Rotating Chakra Portal + Concentric Energy Rings behind guardian
+	local portal = makePart(ultFolder, "GiantAscensionPortal", Vector3.new(0.35, 0.35, 0.35), PALETTE.ElectricPurple, Enum.Material.Neon, 0.2, Enum.PartType.Cylinder)
+	local pMesh = addMesh(portal, Enum.MeshType.Cylinder, Vector3.new(0.08, 1, 1))
+	local pWeld = weldPart(self.TorsoPivot, portal, CFrame.new(0, 2.2, 6.2) * CFrame.Angles(0, math.rad(90), 0))
+	TweenService:Create(pMesh, TweenInfo.new(0.9, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
+		Scale = Vector3.new(0.08, 92, 92),
+	}):Play()
+
+	local backRings = {}
+	for r = 1, 3 do
+		local br = makePart(ultFolder, "AscensionRing_" .. r, Vector3.new(0.3, 0.3, 0.3), (r == 2) and PALETTE.IceWhite or PALETTE.BrightMagenta, Enum.Material.Neon, 0.16, Enum.PartType.Cylinder)
+		addMesh(br, Enum.MeshType.Cylinder, Vector3.new(0.08, 36 + r * 16, 36 + r * 16))
+		local bw = weldPart(self.TorsoPivot, br, CFrame.new(0, 2.2, 5.2 - r * 0.4) * CFrame.Angles(0, math.rad(90), 0))
+		table.insert(backRings, { Weld = bw, Z = 5.2 - r * 0.4, Speed = (r % 2 == 0 and -1.4 or 1.2) })
+	end
+
+	-- Phase 2: Additional Ascended Shoulder/Chest Armor & Giant Extended Helmet Horns
+	for side = -1, 1, 2 do
+		local extHorn = makePart(ultFolder, "AscendedHorn_" .. side, Vector3.new(0.45, 4.6, 0.45), PALETTE.IceWhite, Enum.Material.Neon, 0.12)
+		addMesh(extHorn, Enum.MeshType.Wedge, Vector3.new(1, 1, 1))
+		weldPart(self.HeadPivot, extHorn, CFrame.new(side * 2.4, 4.4, -1.1) * CFrame.Angles(math.rad(-22), 0, side * math.rad(-26)))
+
+		local extWing = makePart(ultFolder, "AscendedShoulderWing_" .. side, Vector3.new(4.2, 1.8, 0.65), PALETTE.BrightMagenta, Enum.Material.Neon, 0.18)
+		addMesh(extWing, Enum.MeshType.Wedge, Vector3.new(1, 1, 1))
+		weldPart(self.TorsoPivot, extWing, CFrame.new(side * 6.4, 3.8, 0.8) * CFrame.Angles(0, side * math.rad(-18), side * math.rad(28)))
+	end
+
+	-- Phase 3: Enormous Secondary Spectral Warrior Silhouette behind Original + Giant Synchronized Sword
+	local specTorso = makePart(ultFolder, "SpectralTitanTorso", Vector3.new(7.5, 9.2, 4.2), PALETTE.ElectricPurple, Enum.Material.ForceField, 0.25)
+	weldPart(self.TorsoPivot, specTorso, CFrame.new(0, 4.8, 7.6))
+
+	local specHead = makePart(ultFolder, "SpectralTitanHead", Vector3.new(3.8, 4.2, 3.8), PALETTE.BrightMagenta, Enum.Material.ForceField, 0.22)
+	addMesh(specHead, Enum.MeshType.Sphere, Vector3.new(1, 1, 1))
+	local specHeadWeld = weldPart(specTorso, specHead, CFrame.new(0, 6.4, 0))
+
+	for side = -1, 1, 2 do
+		local sh = makePart(ultFolder, "SpecTitanHorn_" .. side, Vector3.new(0.75, 5.2, 0.75), PALETTE.IceWhite, Enum.Material.Neon, 0.15)
+		addMesh(sh, Enum.MeshType.Wedge, Vector3.new(1, 1, 1))
+		weldPart(specHead, sh, CFrame.new(side * 2.4, 3.0, -0.8) * CFrame.Angles(0, 0, side * math.rad(-28)))
+
+		local se = makePart(ultFolder, "SpecTitanEye_" .. side, Vector3.new(1.05, 0.34, 0.28), PALETTE.IceWhite, Enum.Material.Neon, 0.02)
+		weldPart(specHead, se, CFrame.new(side * 0.9, 0.25, -1.8))
+	end
+
+	local specArmL = makePart(ultFolder, "SpectralTitanArmL", Vector3.new(2.8, 9.2, 2.8), PALETTE.ElectricPurple, Enum.Material.ForceField, 0.28)
+	local specArmLWeld = weldPart(specTorso, specArmL, CFrame.new(-6.2, 1.0, -1.0))
+
+	local specArmR = makePart(ultFolder, "SpectralTitanArmR", Vector3.new(2.8, 9.2, 2.8), PALETTE.ElectricPurple, Enum.Material.ForceField, 0.28)
+	local specArmRWeld = weldPart(specTorso, specArmR, CFrame.new(6.2, 1.0, -1.0))
+
+	-- Giant Secondary Spectral Energy Sword (~16 studs long)
+	local giantSword = makePart(ultFolder, "GiantSpectralSword", Vector3.new(2.4, 16.5, 0.45), PALETTE.IceWhite, Enum.Material.Neon, 0.14)
+	addMesh(giantSword, Enum.MeshType.Wedge, Vector3.new(1, 1, 1))
+	local giantSwordWeld = weldPart(specArmR, giantSword, CFrame.new(0, -4.5, -5.8) * CFrame.Angles(math.rad(-82), 0, 0))
+
+	-- Phase 4: Synchronized Divine Sword Sequence (3.2s -> 6.4s)
+	task.delay(3.2, function()
+		if self.Destroyed or self.State ~= "Ultimate" then
+			return
+		end
+		self:_setSwordTrails(true)
+		for _, fr in ipairs(self.FlourishRings) do
+			TweenService:Create(fr.Part, TweenInfo.new(0.25), { Transparency = 0.14 }):Play()
+		end
+		if self.BodyEmitter then
+			self.BodyEmitter:Emit(140)
+		end
+		self:_emitWave(PALETTE.BrightMagenta, 82, 1.15)
+	end)
+
+	task.delay(5.4, function()
+		if self.Destroyed or self.State ~= "Ultimate" then
+			return
+		end
+		self:_emitWave(PALETTE.IceWhite, 98, 1.35)
+		if self.BladeEmitter then
+			self.BladeEmitter:Emit(110)
+		end
+	end)
+
+	-- Synchronize portal, rings, & giant spectral warrior each frame during Ultimate
+	local ultConn
+	ultConn = RunService.RenderStepped:Connect(function()
+		if self.Destroyed or self.State ~= "Ultimate" then
+			if ultConn then
+				ultConn:Disconnect()
+			end
+			return
+		end
+		local st = self.StateTime
+		pWeld.C0 = CFrame.new(0, 2.2, 6.2) * CFrame.Angles(st * 1.1, math.rad(90), 0)
+		for _, br in ipairs(backRings) do
+			br.Weld.C0 = CFrame.new(0, 2.2, br.Z) * CFrame.Angles(st * br.Speed, math.rad(90), 0)
+		end
+
+		specHeadWeld.C0 = CFrame.new(0, 6.4, 0) * CFrame.Angles(0, self.HeadCurrentYaw, 0)
+
+		-- Synchronized arm raise & circular divine sword flourish
+		local spinAlpha = math.clamp((st - 3.2) / 2.6, 0, 1)
+		local spinAngle = spinAlpha * (math.pi * 4)
+		local raise = math.sin(math.clamp((st - 1.5) / 5.2, 0, 1) * math.pi) * 0.72
+
+		specArmLWeld.C0 = CFrame.new(-6.2 - raise, 1.2 + raise * 1.4, -1.0) * CFrame.Angles(raise * 0.6, 0, -0.35 - raise * 0.4)
+		specArmRWeld.C0 = CFrame.new(6.2 + raise, 1.2 + raise * 1.6, -1.2) * CFrame.Angles(raise * 1.15, 0, 0.25 + raise * 0.35)
+		giantSwordWeld.C0 = CFrame.new(0, -4.2, -5.8) * CFrame.Angles(math.rad(-82) + spinAngle, 0, math.sin(spinAngle) * 0.45)
+	end)
+	table.insert(self.Connections, ultConn)
+
+	-- Phase 5: Final Ascension pulse, portal close & return to full stance at 8.4s
+	task.delay(7.4, function()
+		if self.Destroyed or self.State ~= "Ultimate" then
+			return
+		end
+		for _, fr in ipairs(self.FlourishRings) do
+			TweenService:Create(fr.Part, TweenInfo.new(0.45), { Transparency = 1 }):Play()
+		end
+		TweenService:Create(portal, TweenInfo.new(0.7), { Transparency = 1 }):Play()
+		self:_emitWave(PALETTE.ElectricPurple, 88, 1.0)
+	end)
+
+	task.delay(8.4, function()
+		self:_clearList(self.TempUltimateObjects)
+		if not self.Destroyed and self.State == "Ultimate" then
+			self:_setSwordTrails(false)
+			for _, piece in ipairs(self.Pieces) do
+				piece.Part.Material = piece.BaseMat
+				piece.Part.Color = piece.BaseColor
+				piece.Part.Transparency = piece.BaseTrans
+			end
+			self.State = "Idle"
+		end
+	end)
+end
+
+-- ----------------------------------------------------------------------------
+-- 7. DISMISS — CHAKRA DISAPPEARANCE (2.8s)
+-- ----------------------------------------------------------------------------
+function CompleteSusanooFX:PlayDismiss(onComplete)
+	if self.Destroyed then
+		return
+	end
+	self:_clearList(self.TempSummonObjects)
+	self:_clearList(self.TempUltimateObjects)
+	self:_setSwordTrails(false)
+	self.State = "Dismiss"
+	self.StateTime = 0
+
+	local closePortal = makePart(self.Model, "DismissChakraPortal", Vector3.new(0.3, 0.3, 0.3), PALETTE.ElectricPurple, Enum.Material.Neon, 0.2, Enum.PartType.Cylinder)
+	local cpMesh = addMesh(closePortal, Enum.MeshType.Cylinder, Vector3.new(0.08, 60, 60))
+	weldPart(self.TorsoPivot, closePortal, CFrame.new(0, 1.5, 4.8) * CFrame.Angles(0, math.rad(90), 0))
+
+	if self.BodyEmitter then
+		self.BodyEmitter:Emit(85)
+	end
+	if self.BladeEmitter then
+		self.BladeEmitter:Emit(65)
+	end
+
+	-- Final bright energy flash & portal close at 2.1s
+	task.delay(2.1, function()
+		if self.Destroyed then
+			return
+		end
+		self:_emitWave(PALETTE.IceWhite, 54, 0.65)
+		if closePortal.Parent then
+			TweenService:Create(cpMesh, TweenInfo.new(0.6, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
+				Scale = Vector3.new(0.08, 0.2, 0.2),
+			}):Play()
+			TweenService:Create(closePortal, TweenInfo.new(0.6), { Transparency = 1 }):Play()
+		end
+	end)
+
+	task.delay(2.8, function()
+		if onComplete then
+			onComplete()
+		end
+	end)
+end
+
+-- ----------------------------------------------------------------------------
+-- 8. SINGLE SHARED RENDERSTEPPED LOOP (TRACKING, VEINS, SWORD & ALL STATES)
+-- ----------------------------------------------------------------------------
+function CompleteSusanooFX:_bindRenderLoop()
+	local conn = RunService.RenderStepped:Connect(function(dt)
+		if self.Destroyed or not self.Model or not self.Model.Parent or not self.PlayerRoot or not self.PlayerRoot.Parent then
+			self:Destroy()
+			return
+		end
+
+		self.GlobalTime += dt
+		self.StateTime += dt
+		local t = self.GlobalTime
+
+		-- A. Smooth Follow & Movement Interpolation behind and slightly above player
+		local vel = self.PlayerRoot.AssemblyLinearVelocity
+		local horizSpeed = Vector3.new(vel.X, 0, vel.Z).Magnitude
+		local isFast = (horizSpeed > 17) or (math.abs(vel.Y) > 10)
+		for _, tr in ipairs(self.MoveTrails) do
+			tr.Enabled = isFast and (self.State == "Idle" or self.State == "Special")
+		end
+
+		local hoverY = math.sin(t * 1.75) * 0.48
+		local desiredCF = self.PlayerRoot.CFrame * CFrame.new(0, 5.85 + hoverY, 6.85)
+		local smoothAlpha = math.clamp(dt * 7.8, 0.05, 0.48)
+		self.CurrentCF = self.CurrentCF:Lerp(desiredCF, smoothAlpha)
+		self.SusanooRoot.CFrame = self.CurrentCF
+
+		-- Idle random head turn
+		if self.State == "Idle" and t >= self.NextHeadTurn then
+			self.NextHeadTurn = t + math.random(4, 7)
+			self.HeadTargetYaw = math.rad(math.random(-14, 14))
+		end
+
+		-- B. Compute Joint Pose Angles & Sword Spin State
+		local headPitch = math.sin(t * 1.3) * 0.04
+		local headYaw = self.HeadTargetYaw
+		local leftArmRaise = 0.12 + math.sin(t * 1.6) * 0.05
+		local leftArmSpread = 0.20 + math.sin(t * 1.5) * 0.05
+		local rightArmRaise = 0.25 + math.sin(t * 1.6 + 0.5) * 0.04
+		local rightArmSpread = 0.18
+		local elbowBendL = math.rad(28)
+		local elbowBendR = math.rad(36)
+		local gripTightness = math.rad(46) -- right hand holds sword firmly
+		local freeFingerFlex = math.rad(16) + math.sin(t * 2.2) * 0.12
+		local swordSpinCF = CFrame.identity
+		local explodeAmt = 0
+
+		if self.State == "Summon" then
+			local st = self.StateTime
+			headYaw = 0
+			if st < 3.1 then
+				headPitch = math.rad(22) -- dramatic downward head angle before Eye Awakening
+			else
+				headPitch = math.rad(22) * math.clamp(1 - (st - 3.1) / 0.8, 0, 1)
+			end
+
+			-- Phase 5 (3.9-4.7): Reach right arm out to grab sword from portal
+			if st >= 3.9 and st < 4.7 then
+				local grab = math.clamp((st - 3.9) / 0.7, 0, 1)
+				rightArmSpread = 0.18 + grab * 0.65
+				rightArmRaise = 0.25 + grab * 0.45
+				swordSpinCF = CFrame.new((1 - grab) * 4.5, (1 - grab) * 2.0, 0)
+			-- Phase 6 (4.7-5.95): Spectacular 720° circular sword flourish spin
+			elseif st >= 4.7 and st < 5.95 then
+				local p = math.clamp((st - 4.7) / 1.25, 0, 1)
+				local spin = p * (math.pi * 4)
+				rightArmRaise = 1.25
+				rightArmSpread = 0.45
+				elbowBendR = math.rad(12)
+				swordSpinCF = CFrame.Angles(spin, math.sin(spin * 0.5) * 0.5, math.cos(spin * 0.5) * 0.35)
+				leftArmSpread = 0.20 + math.sin(p * math.pi) * 0.55
+			elseif st >= 5.95 then
+				-- Final powerful stance with free arm spread slightly
+				leftArmSpread = 0.42
+				rightArmRaise = 0.32
+			end
+		elseif self.State == "Special" then
+			local st = self.StateTime
+			headYaw = 0
+			if st < 1.1 then
+				-- Lower head, tighten grip, ignite blade handle-to-tip
+				local a = st / 1.1
+				headPitch = math.rad(24) * a
+				gripTightness = math.rad(72)
+				rightArmRaise = 0.25 + a * 0.95
+			elseif st < 2.6 then
+				-- Dramatic circular sword spin flourish
+				local p = (st - 1.1) / 1.5
+				local spin = p * (math.pi * 4)
+				headPitch = math.rad(-10) * math.sin(p * math.pi)
+				rightArmRaise = 1.35
+				rightArmSpread = 0.52
+				elbowBendR = math.rad(10)
+				leftArmSpread = 0.55 * math.sin(p * math.pi)
+				swordSpinCF = CFrame.Angles(spin, math.sin(spin) * 0.45, 0)
+			else
+				-- Smoothly return to powerful resting sword pose
+				local b = math.clamp((st - 2.6) / 1.2, 0, 1)
+				rightArmRaise = 1.1 * (1 - b) + 0.25 * b
+				leftArmSpread = 0.45 * (1 - b) + 0.20 * b
+			end
+		elseif self.State == "Ultimate" then
+			local st = self.StateTime
+			headYaw = 0
+			local hold = math.clamp((st - 0.8) / 1.0, 0, 1) * (1 - math.clamp((st - 7.1) / 1.1, 0, 1))
+			headPitch = math.rad(-10) * hold
+			explodeAmt = 0.72 * hold
+			leftArmSpread = 0.20 + 0.55 * hold
+			leftArmRaise = 0.12 + 0.45 * hold
+			rightArmRaise = 0.25 + 1.05 * hold
+
+			if st >= 3.2 and st < 5.8 then
+				local p = (st - 3.2) / 2.6
+				local spin = p * (math.pi * 4)
+				swordSpinCF = CFrame.Angles(spin, math.sin(spin) * 0.4, 0)
+			end
+		elseif self.State == "Dismiss" then
+			local p = math.clamp(self.StateTime / 2.4, 0, 1)
+			headYaw = 0
+			headPitch = math.rad(24) * math.clamp(p * 2, 0, 1)
+			rightArmRaise = 0.25 - (p * 0.65) -- slowly lowers sword
+		end
+
+		self.HeadCurrentYaw += (headYaw - self.HeadCurrentYaw) * math.clamp(dt * 4, 0, 1)
+
+		-- C. Apply Joint CFrames
+		local breathe = math.sin(t * 2.0) * 0.16
+		self.TorsoWeld.C0 = CFrame.new(0, breathe, 0)
+		self.HeadWeld.C0 = self.HeadBaseC0 * CFrame.Angles(headPitch, self.HeadCurrentYaw, 0)
+
+		self.LeftShoulderWeld.C0 = self.LeftShoulderBaseC0 * CFrame.Angles(leftArmRaise, math.rad(-10), -leftArmSpread)
+		self.RightShoulderWeld.C0 = self.RightShoulderBaseC0 * CFrame.Angles(rightArmRaise, math.rad(10), rightArmSpread)
+
+		self.LeftElbowWeld.C0 = self.LeftElbowBaseC0 * CFrame.Angles(elbowBendL, 0, math.rad(8))
+		self.RightElbowWeld.C0 = self.RightElbowBaseC0 * CFrame.Angles(elbowBendR, 0, math.rad(-8))
+
+		-- Natural 5-finger animation (left hand gentle flex, right hand grips sword)
+		for _, f in ipairs(self.FingerJoints.Left) do
+			local curl = f.IsThumb and (freeFingerFlex * 0.7) or (freeFingerFlex + math.sin(t * 2.5 + f.Index) * 0.08)
+			f.Entry.Weld.C0 = f.Entry.BaseC0 * CFrame.Angles(curl, 0, 0)
+		end
+		for _, f in ipairs(self.FingerJoints.Right) do
+			local curl = f.IsThumb and (gripTightness * 0.6) or gripTightness
+			f.Entry.Weld.C0 = f.Entry.BaseC0 * CFrame.Angles(curl, 0, 0)
+		end
+
+		-- Sword attachment + subtle idle natural sway + flourish spin
+		local idleSwordSway = (self.State == "Idle") and CFrame.Angles(math.sin(t * 1.9) * 0.04, 0, math.cos(t * 1.4) * 0.03) or CFrame.identity
+		self.SwordWeld.C0 = self.SwordBaseC0 * idleSwordSway * swordSpinCF
+
+		-- Rotate Flourish Chakra Rings when visible
+		for _, fr in ipairs(self.FlourishRings) do
+			if fr.Part.Transparency < 0.95 then
+				fr.Weld.C0 = CFrame.new(0, 0.6 + (fr.Index - 2) * 1.4, 0)
+					* CFrame.Angles(math.rad((fr.Index - 2) * 18) + t * (fr.Index % 2 == 0 and -2.2 or 2.2), t * 1.5, math.rad(90))
+			end
+		end
+
+		-- D. Animate Chakra Veins, Armor Assembly, Ultimate Silhouette & Dismiss Fragmentation
+		local phaseStarts = {
+			Skeleton = 0.75,
+			Chest = 1.65,
+			Shoulders = 2.00,
+			Arms = 2.25,
+			Waist = 2.50,
+			Legs = 2.75,
+			Helmet = 3.00,
+			Sword = 4.05,
+		}
+		local veinPulse = (math.sin(t * 3.6) + 1) * 0.5
+		local ultSpectral = (self.State == "Ultimate" and self.StateTime > 1.0 and self.StateTime < 7.2)
+
+		for idx, piece in ipairs(self.Pieces) do
+			if self.State == "Summon" then
+				local startT = phaseStarts[piece.Group] or 1.8
+				local p = math.clamp((self.StateTime - startT) / 0.55, 0, 1)
+				if p <= 0 then
+					piece.Part.Transparency = 1
+				else
+					local ease = 1 - math.pow(1 - p, 3)
+					piece.Weld.C0 = piece.BaseC0 * CFrame.new(piece.ExplodeDir * (1 - ease) * 2.6)
+					if p > 0.85 and not piece.Flashed then
+						piece.Flashed = true
+						piece.Part.Color = PALETTE.IceWhite
+					else
+						piece.Part.Color = piece.BaseColor:Lerp(PALETTE.IceWhite, (1 - p) * 0.65)
+					end
+					piece.Part.Transparency = 1 - ((1 - piece.BaseTrans) * ease)
+				end
+			elseif self.State == "Dismiss" then
+				local isSword = (piece.Group == "Sword")
+				local startCut = isSword and 0.35 or 0.65
+				local p = math.clamp((self.StateTime - startCut) / 1.75, 0, 1)
+				if p > 0 then
+					local ang = p * 7.5 + idx * 0.38
+					local rad = p * (isSword and 3.8 or 5.5)
+					piece.Weld.C0 = piece.BaseC0
+						* CFrame.new(math.cos(ang) * rad, piece.ExplodeDir.Y * p * 1.4, math.sin(ang) * rad)
+						* CFrame.Angles(p * 2.5, ang, p * 2.0)
+					if p > 0.45 and piece.Group ~= "Skeleton" then
+						piece.Part.Material = Enum.Material.ForceField
+						piece.Part.Color = PALETTE.ElectricPurple
+					end
+					piece.Part.Transparency = math.clamp(piece.BaseTrans + p * 1.15, 0, 1)
+				end
+			else
+				-- Idle, Special, & Ultimate
+				local sep = (piece.Group == "Sword" or piece.Group == "Skeleton") and 0 or explodeAmt
+				piece.Weld.C0 = piece.BaseC0 * CFrame.new(piece.ExplodeDir * sep)
+
+				if ultSpectral then
+					piece.Part.Material = Enum.Material.Neon
+					piece.Part.Color = piece.IsEdge and PALETTE.IceWhite or PALETTE.ElectricPurple:Lerp(PALETTE.BrightMagenta, veinPulse)
+					piece.Part.Transparency = piece.IsEdge and 0.04 or 0.28
+				else
+					piece.Part.Material = piece.BaseMat
+					piece.Part.Transparency = piece.BaseTrans
+					if piece.IsVein then
+						piece.Part.Color = PALETTE.ElectricPurple:Lerp(PALETTE.BrightMagenta, veinPulse)
+					elseif piece.IsEdge then
+						piece.Part.Color = PALETTE.BrightMagenta:Lerp(PALETTE.IceWhite, veinPulse * 0.45)
+					else
+						piece.Part.Color = piece.BaseColor
+					end
+				end
+			end
+		end
+
+		-- E. Animated Handle-to-Tip Energy Flow across 6 Sword Inscriptions
+		local runeSpeed = (self.State == "Special" or self.State == "Ultimate") and 9.0 or 4.2
+		for rIdx, rune in ipairs(self.SwordRunes) do
+			if self.State ~= "Summon" or self.StateTime > 4.2 then
+				local flow = (math.sin(t * runeSpeed - rIdx * 0.85) + 1) * 0.5
+				rune.Color = PALETTE.ElectricPurple:Lerp(PALETTE.IceWhite, flow)
+			end
+		end
+
+		-- F. Chest Core Pulse & Eye Illumination
+		local coreScale = 1 + math.sin(t * 3.0) * 0.1 + ((self.State == "Special" or self.State == "Ultimate") and 0.25 or 0)
+		self.ChestCoreInner.Size = Vector3.new(0.95, 0.95, 0.95) * coreScale
+
+		for _, eye in ipairs(self.EyeParts) do
+			if self.State == "Summon" then
+				eye.Transparency = (self.StateTime >= 3.25) and 0.02 or 1
+			elseif self.State == "Dismiss" then
+				eye.Transparency = math.clamp(0.02 + self.StateTime * 0.95, 0, 1)
+			else
+				eye.Transparency = 0.02
+				local boost = (self.State == "Special" or self.State == "Ultimate") and 0.9 or ((math.sin(t * 3.2) + 1) * 0.35)
+				eye.Color = PALETTE.CrimsonViolet:Lerp(PALETTE.IceWhite, boost)
+			end
+		end
+
+		-- Dynamic Lights
+		local dimOut = (self.State == "Dismiss") and math.max(0, 1 - self.StateTime / 1.4) or 1
+		local stateBoost = (self.State == "Ultimate") and 2.4 or ((self.State == "Special") and 1.8 or 1.0)
+		if self.ChestLight then
+			self.ChestLight.Brightness = (2.0 + veinPulse * 0.9) * stateBoost * dimOut
+		end
+		if self.EyeLight then
+			self.EyeLight.Brightness = (1.5 + veinPulse * 0.6) * stateBoost * dimOut
+		end
+		if self.SwordLight then
+			self.SwordLight.Brightness = (1.7 + veinPulse * 0.8) * stateBoost * dimOut
+		end
+	end)
+	table.insert(self.Connections, conn)
+end
+
+function CompleteSusanooFX:Destroy()
+	if self.Destroyed then
+		return
+	end
+	self.Destroyed = true
+	self:_clearList(self.TempSummonObjects)
+	self:_clearList(self.TempUltimateObjects)
+
+	for i = #self.Connections, 1, -1 do
+		local c = self.Connections[i]
+		if c and c.Connected then
+			pcall(function()
+				c:Disconnect()
+			end)
+		end
+		self.Connections[i] = nil
+	end
+
+	if self.Model and self.Model.Parent then
+		pcall(function()
+			self.Model:Destroy()
+		end)
+	end
+
+	self.Pieces = {}
+	self.SkeletonPieces = {}
+	self.SwordPieces = {}
+	self.SwordRunes = {}
+	self.SwordTrails = {}
+	self.MoveTrails = {}
+	self.EyeParts = {}
+	self.FlourishRings = {}
+end
+
+-- ----------------------------------------------------------------------------
+-- 9. CHARFX CATALOG REGISTRATION & LIFECYCLE MANAGER
+-- ----------------------------------------------------------------------------
+local Manager = {
+	ActiveFX = nil,
+	Equipped = true,
+	RespawnConn = nil,
+	RemovingConn = nil,
+	Gui = nil,
+}
+
+function Manager.Equip(opts)
+	Manager.Unequip(true)
+	Manager.Equipped = true
+	local char = LocalPlayer.Character
+	if char then
+		Manager.ActiveFX = CompleteSusanooFX.new(char, opts)
+	end
+end
+
+function Manager.Unequip(immediate)
+	Manager.Equipped = false
+	local fx = Manager.ActiveFX
+	Manager.ActiveFX = nil
+	if not fx then
+		return
+	end
+	if immediate then
+		fx:Destroy()
+	else
+		fx:PlayDismiss(function()
+			fx:Destroy()
+		end)
+	end
+end
+
+function Manager.Preview30s()
+	Manager.Equip({ IsPreview = true, PreviewSeconds = 30 })
+end
+
+function Manager.ChakraDominance()
+	if Manager.ActiveFX and not Manager.ActiveFX.Destroyed then
+		Manager.ActiveFX:PlayChakraDominance()
+	end
+end
+
+function Manager.DivineAscension()
+	if Manager.ActiveFX and not Manager.ActiveFX.Destroyed then
+		Manager.ActiveFX:PlayDivineAscension()
+	end
+end
+
+-- Auto-integrate into existing CharFX catalog & registration system
+local function registerIntoCharFX()
+	local hosts = { _G.CharFX, shared.CharFX, (_G.Z100 and _G.Z100.CharFX) }
+	for _, sys in ipairs(hosts) do
+		if typeof(sys) == "table" then
+			if typeof(sys.Catalog) == "table" then
+				sys.Catalog[FX_ENTRY.Id] = FX_ENTRY
+			end
+			if typeof(sys.RegisterFX) == "function" then
+				pcall(sys.RegisterFX, FX_ENTRY.Id, {
+					Meta = FX_ENTRY,
+					Equip = function(_, opts)
+						Manager.Equip(opts)
+						return Manager.ActiveFX
+					end,
+					Unequip = function()
+						Manager.Unequip(false)
+					end,
+					Preview = function()
+						Manager.Preview30s()
+					end,
+					Flourish = function()
+						Manager.ChakraDominance()
+					end,
+					Special = function()
+						Manager.ChakraDominance()
+					end,
+					Ultimate = function()
+						Manager.DivineAscension()
+					end,
+				})
+			end
+		end
+	end
+end
+registerIntoCharFX()
+
+Manager.RemovingConn = LocalPlayer.CharacterRemoving:Connect(function()
+	if Manager.ActiveFX then
+		Manager.ActiveFX:Destroy()
+		Manager.ActiveFX = nil
+	end
+end)
+
+Manager.RespawnConn = LocalPlayer.CharacterAdded:Connect(function(newChar)
+	if Manager.ActiveFX then
+		Manager.ActiveFX:Destroy()
+		Manager.ActiveFX = nil
+	end
+	if Manager.Equipped then
+		task.wait(0.3)
+		if Manager.Equipped and newChar and newChar.Parent then
+			Manager.ActiveFX = CompleteSusanooFX.new(newChar, { IsPreview = false })
+		end
+	end
+end)
+
+-- ----------------------------------------------------------------------------
+-- 10. DRAGGABLE TEST & CONTROL BAR
+-- ----------------------------------------------------------------------------
+local function buildControlBar()
+	local parent = (pcall(function() return CoreGui.Name end) and CoreGui) or LocalPlayer:WaitForChild("PlayerGui")
+	local sg = Instance.new("ScreenGui")
+	sg.Name = "CharFX_CompleteSusanooStudio"
+	sg.ResetOnSpawn = false
+	sg.Parent = parent
+	Manager.Gui = sg
+
+	local bar = Instance.new("Frame")
+	bar.Size = UDim2.new(0, 420, 0, 78)
+	bar.Position = UDim2.new(0.5, -210, 0.04, 0)
+	bar.BackgroundColor3 = PALETTE.VoidMask
+	bar.BorderSizePixel = 0
+	bar.Active = true
+	bar.Parent = sg
+	Instance.new("UICorner", bar).CornerRadius = UDim.new(0, 12)
+
+	local stroke = Instance.new("UIStroke")
+	stroke.Color = PALETTE.BrightMagenta
+	stroke.Thickness = 1.5
+	stroke.Parent = bar
+
+	local title = Instance.new("TextLabel")
+	title.Size = UDim2.new(1, -16, 0, 22)
+	title.Position = UDim2.new(0, 10, 0, 4)
+	title.BackgroundTransparency = 1
+	title.Text = "COMPLETE SUSANOO — DIVINE CHAKRA WARRIOR"
+	title.TextColor3 = PALETTE.BrightMagenta
+	title.Font = Enum.Font.GothamBlack
+	title.TextScaled = true
+	title.TextXAlignment = Enum.TextXAlignment.Left
+	title.Parent = bar
+
+	local drag, dStart, sPos = false, Vector2.zero, bar.Position
+	bar.InputBegan:Connect(function(inp)
+		if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+			drag = true
+			dStart = inp.Position
+			sPos = bar.Position
+		end
+	end)
+	UserInputService.InputChanged:Connect(function(inp)
+		if drag and (inp.UserInputType == Enum.UserInputType.MouseMovement or inp.UserInputType == Enum.UserInputType.Touch) then
+			local delta = inp.Position - dStart
+			bar.Position = UDim2.new(sPos.X.Scale, sPos.X.Offset + delta.X, sPos.Y.Scale, sPos.Y.Offset + delta.Y)
+		end
+	end)
+	UserInputService.InputEnded:Connect(function(inp)
+		if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+			drag = false
+		end
+	end)
+
+	local buttons = {
+		{ Label = "Awaken", Col = PALETTE.ElectricPurple, Fn = function() Manager.Equip({ IsPreview = false }) end },
+		{ Label = "Dominance", Col = PALETTE.CrimsonViolet, Fn = function() Manager.ChakraDominance() end },
+		{ Label = "Ascension", Col = PALETTE.BrightMagenta, Fn = function() Manager.DivineAscension() end },
+		{ Label = "30s Preview", Col = PALETTE.DeepRoyalPurple, Fn = function() Manager.Preview30s() end },
+		{ Label = "Dismiss", Col = Color3.fromRGB(48, 22, 76), Fn = function() Manager.Unequip(false) end },
+		{ Label = "Unload", Col = Color3.fromRGB(115, 18, 42), Fn = function()
+			if _G[GLOBAL_KEY] then
+				_G[GLOBAL_KEY].DestroyAll()
+			end
+		end },
+	}
+
+	for idx, b in ipairs(buttons) do
+		local btn = Instance.new("TextButton")
+		btn.Size = UDim2.new(1 / #buttons, -6, 0, 36)
+		btn.Position = UDim2.new((idx - 1) / #buttons, (idx == 1 and 6 or 3), 0, 32)
+		btn.BackgroundColor3 = b.Col
+		btn.Text = b.Label
+		btn.TextColor3 = PALETTE.IceWhite
+		btn.Font = Enum.Font.GothamBold
+		btn.TextScaled = true
+		btn.Parent = bar
+		Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 8)
+		btn.MouseButton1Click:Connect(b.Fn)
+	end
+end
+
+function Manager.DestroyAll()
+	if Manager.RespawnConn and Manager.RespawnConn.Connected then
+		pcall(function()
+			Manager.RespawnConn:Disconnect()
+		end)
+		Manager.RespawnConn = nil
+	end
+	if Manager.RemovingConn and Manager.RemovingConn.Connected then
+		pcall(function()
+			Manager.RemovingConn:Disconnect()
+		end)
+		Manager.RemovingConn = nil
+	end
+	Manager.Unequip(true)
+	if Manager.Gui and Manager.Gui.Parent then
+		pcall(function()
+			Manager.Gui:Destroy()
+		end)
+		Manager.Gui = nil
+	end
+	_G[GLOBAL_KEY] = nil
+end
+
+_G[GLOBAL_KEY] = Manager
+
+buildControlBar()
+Manager.Equip({ IsPreview = false })
