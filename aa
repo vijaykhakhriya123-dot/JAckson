@@ -1,0 +1,1498 @@
+-- ========================================================================= --
+--  ZAYN SOCIAL V105.0 — TITANGUARD OMNI-SYNC PRO+ (ALL-DEVICE 3D EDITION)
+--  ISOLATION & CONFLICT-PROOF ARCHITECTURE (SEALED SESSION ENGINE)
+--  COMPATIBLE: PC | LAPTOP | TABLET | IPAD | MOBILE | BLUESTACKS
+--              DELTA | CODEX | ARCEUS X | FLUXUS | HYDROGEN | SOLARA
+--              WAVE | VEGA X | KRNL | XENO | SWIFT | RONIX
+--  PART 1 / 15 : HARDENED AUTOEXEC BOOT, SEALED NAMESPACE, SELF-ONLY
+--                CLEANUP, GC ANTI-HOOK HTTP UNWRAPPER, SEPARATE BROADCAST
+--                & MUSIC API KEYS, DIRECT FIREBASE ENGINE, DYNAMIC JOBID,
+--                UTF-8 TRIMMER, CONFIG (CUSTOM TITLES Rs.150), CLOCK,
+--                CRYPTO & DB
+-- ========================================================================= --
+
+-- Hardened Auto-Execute Safe Wait (100% reliable in Delta / Codex / Fluxus autoexec)
+do
+	local loadStart = os.clock()
+	if not game:IsLoaded() then
+		pcall(function() game.Loaded:Wait() end)
+		while not game:IsLoaded() and (os.clock() - loadStart < 30) do
+			task.wait(0.25)
+		end
+	end
+	task.wait(1.0)
+end
+
+print("[ZAYN SOCIAL V105.0] Booting Titanguard Omni-Sync Pro+ (AutoExec & Custom Titles Edition)...")
+
+local SEALED_INSTANCE_KEY = "__ZAYN_V105_SEALED_INSTANCE"
+
+local ENV = (function()
+	if type(getgenv) == "function" then
+		local ok, genv = pcall(getgenv)
+		if ok and type(genv) == "table" then
+			return genv
+		end
+	end
+	return _G
+end)()
+
+-- ========================================================================= --
+-- [SECTION 0 : SELF-ONLY CLEANUP OF PRIOR ZAYN INSTANCE (ZERO EXTERNAL TOUCH)]
+-- ========================================================================= --
+if type(ENV) == "table" then
+	for _, oldKey in ipairs({
+		SEALED_INSTANCE_KEY,
+		"__ZAYN_V104_SEALED_INSTANCE",
+		"__ZAYN_V103_SEALED_INSTANCE",
+	}) do
+		local priorInstance = ENV[oldKey]
+		if type(priorInstance) == "table" then
+			priorInstance.IS_ALIVE = false
+			if type(priorInstance.Cleanup) == "function" then
+				pcall(priorInstance.Cleanup)
+			end
+			ENV[oldKey] = nil
+			task.wait(0.15)
+		end
+	end
+end
+
+-- ========================================================================= --
+-- [SECTION A : ROBLOX SERVICES (AUTOEXEC & ALL-EXECUTOR SAFE)]
+-- ========================================================================= --
+local function safeGetService(serviceName)
+	local ok, svc = pcall(function()
+		return game:GetService(serviceName)
+	end)
+	if ok and svc then
+		return svc
+	end
+	return nil
+end
+
+local Players = safeGetService("Players")
+local HttpService = safeGetService("HttpService")
+local TweenService = safeGetService("TweenService")
+local RunService = safeGetService("RunService")
+local UserInputService = safeGetService("UserInputService")
+local Lighting = safeGetService("Lighting")
+local SoundService = safeGetService("SoundService")
+local GuiService = safeGetService("GuiService")
+local UserService = safeGetService("UserService")
+local TextService = safeGetService("TextService")
+local RbxAnalyticsService = safeGetService("RbxAnalyticsService")
+local ReplicatedStorage = safeGetService("ReplicatedStorage")
+local TeleportService = safeGetService("TeleportService")
+local MarketplaceService = safeGetService("MarketplaceService")
+local TextChatService = safeGetService("TextChatService")
+local ChatService = safeGetService("Chat")
+
+if not Players or not HttpService or not RunService then
+	warn("[ZAYN V105.0] Core Roblox services unavailable. Aborting boot.")
+	return
+end
+
+local LocalPlayer = Players.LocalPlayer
+if not LocalPlayer then
+	local t0 = os.clock()
+	repeat
+		task.wait(0.2)
+		LocalPlayer = Players.LocalPlayer
+	until LocalPlayer or (os.clock() - t0 > 35)
+end
+if not LocalPlayer then
+	warn("[ZAYN V105.0] LocalPlayer not available. Aborting boot.")
+	return
+end
+
+-- Wait for PlayerGui so autoexec never fails on early UI mount
+pcall(function()
+	local pg = LocalPlayer:FindFirstChildOfClass("PlayerGui")
+	if not pg then
+		LocalPlayer:WaitForChild("PlayerGui", 20)
+	end
+end)
+
+-- Unique Session ID for this exact execution
+local SESSION_ID = (function()
+	local pool = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+	local chars = {}
+	for i = 1, 8 do
+		local r = math.random(1, #pool)
+		chars[i] = pool:sub(r, r)
+	end
+	return tostring(math.floor(os.clock() * 1000)) .. "_" .. table.concat(chars)
+end)()
+
+-- ========================================================================= --
+-- [SECTION B : GC ANTI-HOOK HTTP UNWRAPPER + PRE-LOADER SNAPSHOT]
+-- ========================================================================= --
+local HTTP_SNAPSHOT = {
+	RequestFns = {},
+	PrimaryRequest = nil,
+	HttpGetFn = nil,
+}
+
+do
+	local seenFn = {}
+	local preloadedFns = {}
+	local recoveredFns = {}
+	local nativeFns = {}
+	local wrappedFns = {}
+
+	local isCClosureFn = (type(iscclosure) == "function" and iscclosure)
+		or (type(ENV) == "table" and type(ENV.iscclosure) == "function" and ENV.iscclosure)
+		or nil
+	local isLClosureFn = (type(islclosure) == "function" and islclosure)
+		or (type(ENV) == "table" and type(ENV.islclosure) == "function" and ENV.islclosure)
+		or nil
+	local restoreFn = (type(restorefunction) == "function" and restorefunction)
+		or (type(ENV) == "table" and type(ENV.restorefunction) == "function" and ENV.restorefunction)
+		or nil
+	local cloneFn = (type(clonefunction) == "function" and clonefunction)
+		or (type(ENV) == "table" and type(ENV.clonefunction) == "function" and ENV.clonefunction)
+		or nil
+	local getGcFn = (type(getgc) == "function" and getgc)
+		or (type(ENV) == "table" and type(ENV.getgc) == "function" and ENV.getgc)
+		or nil
+	local getConstantsFn = (type(debug) == "table" and type(debug.getconstants) == "function" and debug.getconstants)
+		or (type(getconstants) == "function" and getconstants)
+		or (type(ENV) == "table" and type(ENV.getconstants) == "function" and ENV.getconstants)
+		or nil
+	local getUpvaluesFn = (type(debug) == "table" and type(debug.getupvalues) == "function" and debug.getupvalues)
+		or (type(getupvalues) == "function" and getupvalues)
+		or (type(ENV) == "table" and type(ENV.getupvalues) == "function" and ENV.getupvalues)
+		or nil
+	local debugInfoFn = (type(debug) == "table" and type(debug.info) == "function" and debug.info) or nil
+	local getInfoFn = (type(debug) == "table" and type(debug.getinfo) == "function" and debug.getinfo)
+		or (type(getinfo) == "function" and getinfo)
+		or nil
+
+	local STD_LIB_FNS = {}
+	local function markStd(v)
+		if type(v) == "function" then
+			STD_LIB_FNS[v] = true
+		elseif type(v) == "table" then
+			for _, sub in pairs(v) do
+				if type(sub) == "function" then STD_LIB_FNS[sub] = true end
+			end
+		end
+	end
+	for _, item in ipairs({
+		print, warn, error, pcall, xpcall, tostring, tonumber, type, typeof,
+		pairs, ipairs, next, select, rawget, rawset, rawequal, getmetatable, setmetatable,
+		unpack, assert, require, loadstring, spawn, delay, wait, tick, time,
+		string, table, math, bit32, os, coroutine, task, debug, utf8,
+		Instance, Vector2, Vector3, CFrame, Color3, UDim, UDim2,
+		getgenv, getrenv, getfenv, setfenv, newcclosure, hookfunction, hookmetamethod,
+		iscclosure, islclosure, clonefunction, restorefunction, getgc,
+		writefile, readfile, isfile, delfile, makefolder, isfolder, gethui, setclipboard,
+	}) do
+		markStd(item)
+	end
+
+	local function checkIsNative(fn)
+		if not isCClosureFn then return false end
+		local okC, resC = pcall(isCClosureFn, fn)
+		return okC and resC == true
+	end
+
+	local function checkIsLua(fn)
+		if isLClosureFn then
+			local okL, resL = pcall(isLClosureFn, fn)
+			return okL and resL == true
+		end
+		return not checkIsNative(fn)
+	end
+
+	local function getFnName(fn)
+		if debugInfoFn then
+			local ok, n = pcall(debugInfoFn, fn, "n")
+			if ok and type(n) == "string" and n ~= "" then return n end
+		end
+		if getInfoFn then
+			local ok, info = pcall(getInfoFn, fn)
+			if ok and type(info) == "table" and type(info.name) == "string" and info.name ~= "" then
+				return info.name
+			end
+		end
+		return ""
+	end
+
+	local function lockFn(fn)
+		if cloneFn then
+			local okCl, cloned = pcall(cloneFn, fn)
+			if okCl and type(cloned) == "function" then
+				return cloned
+			end
+		end
+		return fn
+	end
+
+	local function isAllowedRequestName(nameStr)
+		if nameStr == "" then return true end
+		local low = nameStr:lower()
+		return (low == "request" or low == "http_request" or low == "httprequest" or low:find("request", 1, true) ~= nil)
+	end
+
+	local function addRecoveredNative(fn)
+		if type(fn) ~= "function" or seenFn[fn] or STD_LIB_FNS[fn] then return end
+		if not checkIsNative(fn) then return end
+		local fnName = getFnName(fn)
+		if not isAllowedRequestName(fnName) then return end
+		seenFn[fn] = true
+		if restoreFn then pcall(restoreFn, fn) end
+		table.insert(recoveredFns, lockFn(fn))
+	end
+
+	-- STEP 0: Autoexec Pre-Loader Raw HTTP Snapshot (Highest Priority)
+	if type(ENV) == "table" and type(ENV.__ZAYN_RAW_HTTP) == "function" and not STD_LIB_FNS[ENV.__ZAYN_RAW_HTTP] then
+		local rawFn = ENV.__ZAYN_RAW_HTTP
+		seenFn[rawFn] = true
+		if restoreFn then pcall(restoreFn, rawFn) end
+		table.insert(preloadedFns, lockFn(rawFn))
+	end
+
+	-- STEP 1: GC Scan to recover original native `request` from external `newcclosure` hooks
+	if getGcFn then
+		pcall(function()
+			local gcList = getGcFn(false)
+			if type(gcList) ~= "table" then return end
+
+			for _, obj in ipairs(gcList) do
+				if type(obj) == "function" and not STD_LIB_FNS[obj] then
+					if checkIsNative(obj) then
+						local n = getFnName(obj):lower()
+						if n == "request" or n == "http_request" or n == "httprequest" then
+							addRecoveredNative(obj)
+						end
+					elseif checkIsLua(obj) and getConstantsFn and getUpvaluesFn then
+						local okC, consts = pcall(getConstantsFn, obj)
+						if okC and type(consts) == "table" then
+							local hasRespKey = false
+							local hasReqKey = false
+							for _, cVal in pairs(consts) do
+								if cVal == "StatusCode" or cVal == "status_code" or cVal == 401 or cVal == "Body" then
+									hasRespKey = true
+								elseif cVal == "Url" or cVal == "url" or cVal == "Method" or cVal == "PUT" or cVal == "POST" or (type(cVal) == "string" and cVal:lower():find("firebase", 1, true)) then
+									hasReqKey = true
+								end
+								if hasRespKey and hasReqKey then break end
+							end
+
+							if hasRespKey and hasReqKey then
+								local okU, upvals = pcall(getUpvaluesFn, obj)
+								if okU and type(upvals) == "table" then
+									for _, uv in pairs(upvals) do
+										if type(uv) == "function" and not STD_LIB_FNS[uv] and checkIsNative(uv) then
+											addRecoveredNative(uv)
+										elseif type(uv) == "table" and type(uv.request) == "function" and not STD_LIB_FNS[uv.request] and checkIsNative(uv.request) then
+											addRecoveredNative(uv.request)
+										end
+									end
+								end
+							end
+						end
+					end
+				end
+			end
+		end)
+	end
+
+	-- STEP 2: Standard executor globals & tables
+	local function addRequestCandidate(fn)
+		if type(fn) ~= "function" or seenFn[fn] or STD_LIB_FNS[fn] then return end
+		if restoreFn then pcall(restoreFn, fn) end
+		seenFn[fn] = true
+		local locked = lockFn(fn)
+		if checkIsNative(fn) then
+			table.insert(nativeFns, locked)
+		else
+			table.insert(wrappedFns, locked)
+		end
+	end
+
+	if type(ENV) == "table" and type(ENV.__ZAYN_RAW_HTTP) == "function" then addRequestCandidate(ENV.__ZAYN_RAW_HTTP) end
+	if type(http) == "table" then addRequestCandidate(http.request) end
+	if type(syn) == "table" then addRequestCandidate(syn.request) end
+	if type(fluxus) == "table" then addRequestCandidate(fluxus.request) end
+	if type(krnl) == "table" then addRequestCandidate(krnl.request) end
+	if type(ENV) == "table" then
+		if type(ENV.http) == "table" then addRequestCandidate(ENV.http.request) end
+		if type(ENV.syn) == "table" then addRequestCandidate(ENV.syn.request) end
+		if type(ENV.fluxus) == "table" then addRequestCandidate(ENV.fluxus.request) end
+		if type(ENV.krnl) == "table" then addRequestCandidate(ENV.krnl.request) end
+	end
+
+	addRequestCandidate(http_request)
+	addRequestCandidate(request)
+	addRequestCandidate(Request)
+	addRequestCandidate(HttpRequest)
+	if type(ENV) == "table" then
+		addRequestCandidate(ENV.http_request)
+		addRequestCandidate(ENV.request)
+		addRequestCandidate(ENV.Request)
+		addRequestCandidate(ENV.HttpRequest)
+	end
+
+	for _, f in ipairs(preloadedFns) do table.insert(HTTP_SNAPSHOT.RequestFns, f) end
+	for _, f in ipairs(recoveredFns) do table.insert(HTTP_SNAPSHOT.RequestFns, f) end
+	for _, f in ipairs(nativeFns) do table.insert(HTTP_SNAPSHOT.RequestFns, f) end
+	for _, f in ipairs(wrappedFns) do table.insert(HTTP_SNAPSHOT.RequestFns, f) end
+	HTTP_SNAPSHOT.PrimaryRequest = HTTP_SNAPSHOT.RequestFns[1]
+
+	print(string.format("[ZAYN V105.0 HTTP] Preload=%d | GC-Recovered=%d | Native=%d | Wrapped=%d | Total=%d",
+		#preloadedFns, #recoveredFns, #nativeFns, #wrappedFns, #HTTP_SNAPSHOT.RequestFns))
+
+	local rawHttpGet = nil
+	pcall(function()
+		if type(game.HttpGet) == "function" then
+			rawHttpGet = game.HttpGet
+		end
+	end)
+	local globalHttpGet = (type(httpget) == "function" and httpget)
+		or (type(ENV) == "table" and type(ENV.httpget) == "function" and ENV.httpget)
+		or nil
+
+	HTTP_SNAPSHOT.HttpGetFn = function(url)
+		if rawHttpGet then
+			local ok, body = pcall(rawHttpGet, game, url)
+			if ok and type(body) == "string" then
+				return true, body
+			end
+		end
+		local okDirect, bodyDirect = pcall(function()
+			return game:HttpGet(url)
+		end)
+		if okDirect and type(bodyDirect) == "string" then
+			return true, bodyDirect
+		end
+		if globalHttpGet then
+			local okG, bodyG = pcall(globalHttpGet, url)
+			if okG and type(bodyG) == "string" then
+				return true, bodyG
+			end
+		end
+		return false, ""
+	end
+end
+
+local Exec = {
+	ForcePostOverride = false,
+	Request = HTTP_SNAPSHOT.PrimaryRequest,
+	HttpGet = HTTP_SNAPSHOT.HttpGetFn,
+}
+
+do
+	local detectedName = "Universal_Executor"
+	if type(identifyexecutor) == "function" then
+		local ok, name = pcall(identifyexecutor)
+		if ok and type(name) == "string" and name ~= "" then
+			detectedName = name
+		end
+	elseif type(getexecutorname) == "function" then
+		local ok, name = pcall(getexecutorname)
+		if ok and type(name) == "string" and name ~= "" then
+			detectedName = name
+		end
+	end
+	Exec.Name = detectedName
+end
+
+local function resolveFn(globalFn, envKey)
+	if type(globalFn) == "function" then return globalFn end
+	if type(ENV) == "table" and type(ENV[envKey]) == "function" then return ENV[envKey] end
+	return nil
+end
+
+Exec.WriteFile = resolveFn(writefile, "writefile")
+Exec.ReadFile = resolveFn(readfile, "readfile")
+Exec.IsFile = resolveFn(isfile, "isfile")
+Exec.DelFile = resolveFn(delfile, "delfile")
+Exec.MakeFolder = resolveFn(makefolder, "makefolder")
+Exec.IsFolder = resolveFn(isfolder, "isfolder")
+Exec.HasFiles = (Exec.WriteFile ~= nil and Exec.ReadFile ~= nil and Exec.IsFile ~= nil)
+
+Exec.GetCustomAsset = resolveFn(getcustomasset, "getcustomasset") or resolveFn(getsynasset, "getsynasset") or nil
+Exec.SetClipboard = resolveFn(setclipboard, "setclipboard") or resolveFn(toclipboard, "toclipboard")
+	or (type(syn) == "table" and type(syn.write_clipboard) == "function" and syn.write_clipboard) or nil
+
+local SNAPSHOT_GETHUI = resolveFn(gethui, "gethui")
+
+function Exec.GetGuiRoot()
+	if SNAPSHOT_GETHUI then
+		local okH, hui = pcall(SNAPSHOT_GETHUI)
+		if okH and hui then
+			local testOk = pcall(function()
+				local f = Instance.new("Folder")
+				f.Parent = hui
+				f:Destroy()
+			end)
+			if testOk then
+				return hui
+			end
+		end
+	end
+	local okCG, cg = pcall(function()
+		return game:GetService("CoreGui")
+	end)
+	if okCG and cg then
+		local testOk = pcall(function()
+			local f = Instance.new("Folder")
+			f.Parent = cg
+			f:Destroy()
+		end)
+		if testOk then
+			return cg
+		end
+	end
+	local pg = LocalPlayer:FindFirstChildOfClass("PlayerGui") or LocalPlayer:WaitForChild("PlayerGui", 15)
+	return pg
+end
+
+function Exec.GetHWID()
+	local hw = ""
+	local gethwidFn = resolveFn(gethwid, "gethwid")
+	if gethwidFn then
+		pcall(function()
+			hw = tostring(gethwidFn())
+		end)
+	end
+	if (hw == "" or hw == "nil") and RbxAnalyticsService then
+		pcall(function()
+			hw = tostring(RbxAnalyticsService:GetClientId())
+		end)
+	end
+	if hw == "" or hw == "nil" then
+		hw = "UID_FALLBACK_" .. tostring(LocalPlayer.UserId)
+	end
+	return hw:gsub("[^%w_]", "")
+end
+
+Exec.CacheDir = "ZaynSocialV105_Cache"
+Exec.UseSubFolder = false
+if Exec.MakeFolder and Exec.IsFolder and Exec.WriteFile then
+	local okDir = pcall(function()
+		if not Exec.IsFolder(Exec.CacheDir) then Exec.MakeFolder(Exec.CacheDir) end
+		Exec.WriteFile(Exec.CacheDir .. "/_test.tmp", "1")
+		if Exec.DelFile then pcall(Exec.DelFile, Exec.CacheDir .. "/_test.tmp") end
+	end)
+	Exec.UseSubFolder = okDir == true
+end
+
+-- ========================================================================= --
+-- [SECTION C : PRIVATE SEALED MASTER NAMESPACE (LOCAL Z100 ONLY)]
+-- ========================================================================= --
+local rawJobId = tostring(game.JobId or "")
+local cleanJobId = ((rawJobId ~= "" and rawJobId or ("PLACE_" .. tostring(game.PlaceId))):gsub("[^%w_]", "")):sub(1, 80)
+
+local Z100 = {
+	Version = "V105.0 TITANGUARD OMNI-SYNC PRO+",
+	SessionId = SESSION_ID,
+	IS_ALIVE = true,
+	Exec = Exec,
+	Services = {
+		Players = Players, Http = HttpService, Tween = TweenService, Run = RunService,
+		UIS = UserInputService, Lighting = Lighting, Sound = SoundService, Gui = GuiService,
+		User = UserService, Text = TextService, RS = ReplicatedStorage, Teleport = TeleportService,
+		Marketplace = MarketplaceService, TextChat = TextChatService, Chat = ChatService,
+	},
+	Player = LocalPlayer,
+	MyUid = tostring(LocalPlayer.UserId),
+	MyName = LocalPlayer.Name,
+	MyNameLower = LocalPlayer.Name:lower(),
+	HWID = Exec.GetHWID(),
+
+	Config = {
+		FirebaseURL = "https://maybe-c8f31-ugswub-swnnkwn-wj-default-rtdb.asia-southeast1.firebasedatabase.app",
+		AutoRPName = "🌻 ᴢᴀʏɴ ᴄʜᴀᴛ 🌻",
+		SystemWelcomeSecret = "ZAYN_V1008_SECURE_SYS_WELCOME_KEY_9941",
+		AdminUIDs = { ["10432865434"] = true },
+		AdminUsernames = { ["erennn0779"] = true, ["izayn"] = true },
+		Window = {
+			Width = 415, Height = 398, CornerRadius = 14,
+			HeaderHeight = 40, BottomNavHeight = 38,
+		},
+		Store = {
+			DecorationPriceINR = 300,
+			ThemePriceINR = 300,
+			CharFXPriceINR = 100,
+			ChatStylePriceINR = 300,
+			CustomTitlePriceINR = 150, -- Rs.150 per Custom Animated Title
+			BundlePriceINR = 799,
+			BroadcastPassPriceINR = 1500,
+			MusicStudioFree = true,
+			DiscordContact = "official_zayn",
+			DiscordServer = "ZAYN UI LAB (@official_zayn)",
+			DiscordURL = "",
+			StrictPaid = true,
+		},
+		MusicAPI = {
+			-- Original Key: Exclusively for Music Studio, Stories & Notes (+ fallback)
+			RapidAPIKey = "fa93ec4e71msh947ba16ba8432ffp1e591ejsn4cf16a0f0dca",
+			-- Dedicated New Key: Exclusively for Server Radio / Broadcast Music
+			BroadcastRapidAPIKey = "6c123e241emsha3f9de1000aead8p169783jsn1f65cbfa5c24",
+			SearchHost = "youtube-search-and-download.p.rapidapi.com",
+			Mp3Host = "youtube-mp36.p.rapidapi.com",
+			AltMp3Host = "yt-search-and-download-mp3.p.rapidapi.com",
+			MaxResults = 10,
+		},
+		Limits = {
+			DisplayNameMax = 28, BioMax = 150, MessageMax = 360,
+			StoryCaptionMax = 160, StoryOverlayMax = 80,
+			NoteMax = 65, NoteTTL = 86400,
+			DuoTagMax = 24, ChatTagMax = 16,
+			StoryTTL = 86400, ServerChatTTL = 7200, GlobalChatTTL = 3600,
+			DMTTL = 604800, BroadcastMusicTTL = 3600,
+			BroadcastBarrierMaxWait = 9.0, BroadcastSyncLeadSec = 1.6,
+			BroadcastDriftThreshold = 0.35,
+			TypingTTL = 6, TypingHeartbeat = 0.65,
+			PresenceTimeoutSec = 30,
+			ChatCooldown = 0.2, SearchCooldown = 0.25,
+			MaxChatRender = 60,
+		},
+	},
+
+	Nodes = {
+		ServerChat = "LOGISTICS_PIPELINE_CENTRAL_SRV",
+		GlobalChat = "ZAYN_V100_GLOBAL_CHAT_ROOM",
+		Typing = "ZAYN_V100_TYPING_LIVE",
+		DMs = "SECURE_TELEMETRY_DMS_CORE",
+		ReadReceipts = "READ_RECEIPTS_METLOCK",
+		Blacklist = "ACCESS_CONTROL_BLACKLIST_DB",
+		Locks = "SUSPENSION_STATE_CONTAINERS",
+		Broadcasts = "EMERGENCY_OVERLAY_BROADCASTS",
+		BroadcastMusic = "EMERGENCY_OVERLAY_BROADCASTS/music",
+		BroadcastReady = "EMERGENCY_OVERLAY_BROADCASTS/music_ready",
+		Forensics = "THREAT_ANALYSIS_FORENSIC_LOGS",
+
+		Profiles = "ZAYN_V100_PROFILES",
+		Followers = "ZAYN_V100_FOLLOWERS",
+		Following = "ZAYN_V100_FOLLOWING",
+		FollowRequests = "ZAYN_V100_FOLLOW_REQUESTS",
+		Blocks = "ZAYN_V100_BLOCKS",
+		Reports = "ZAYN_V100_REPORTS",
+		Notifs = "ZAYN_V100_NOTIFS",
+		Presence = "ZAYN_V100_PRESENCE",
+		UserIndex = "ZAYN_V100_USER_INDEX",
+		Stories = "ZAYN_V100_STORIES",
+		StoryViews = "ZAYN_V100_STORY_VIEWS",
+		StoryReports = "ZAYN_V100_STORY_REPORTS",
+		MusicLib = "ZAYN_V100_MUSIC_LIB",
+		Entitlements = "ZAYN_V100_ENTITLEMENTS",
+		PurchaseTickets = "ZAYN_V100_TICKETS",
+		StoreConfig = "ZAYN_V100_STORE_CONFIG",
+		AdminLogs = "ZAYN_V100_ADMIN_LOGS",
+
+		Notes = "ZAYN_V100_NOTES",
+		Duo = "ZAYN_V100_DUO",
+		CharFX = "ZAYN_V100_CHAR_FX",
+	},
+
+	Util = {}, Crypto = {}, DB = {}, Security = {}, Theme = {}, Components = {},
+	Catalog = {}, Anim = {}, TitleFX = {}, CharFX = {}, Backend = {}, Social = {}, Stories = {},
+	Music = {}, BroadcastMusic = {}, Chat = {}, UI = {}, Screens = {}, Admin = {}, Router = {},
+
+	State = {
+		ActiveScreen = "Home", ScreenHistory = {}, DeviceClass = "Desktop",
+		ChatSubMode = "Server", ActiveDM = nil,
+		ViewingProfileUid = tostring(LocalPlayer.UserId),
+		StoreTab = "Decorations", AdminTab = "Tickets",
+		ClockOffset = 0, ClockCalibrated = false, GlobalOnlineCount = 1,
+		CloudConnected = true, LastCloudError = "", CloudTransport = "Direct",
+		SessionBootTime = 0,
+		Prefs = {
+			UITheme = "Black",
+			WallpaperUrl = "",
+			GlassOpacity = 0.0,
+			Show3DCharFX = true,
+			ParticlesEnabled = true,
+			AnimIntensity = "High",
+			UIScale = 1.0,
+			MusicVolume = 0.7,
+			StoryAudioEnabled = true,
+			BroadcastMusicEnabled = true,
+			MuteAllAudio = false,
+			NotifyMessages = true,
+			NotifyFollows = true,
+			NotifyStories = true,
+		},
+		IsLocked = false, LastSendClock = 0, LastMusicSearchClock = 0,
+		ReplyingTo = nil, EditingMsgID = nil,
+		JobId = cleanJobId, RawJobId = rawJobId:sub(1, 80),
+		SeenMsgIds = {}, WelcomedUids = {}, ActiveBubbles = {}, ActiveTimeLabels = {},
+		DeletedMsgIds = {},
+		PendingMsgs = { Server = {}, Global = {}, DMs = {} },
+		MsgOrderSeq = 0,
+		PartnerLastRead = {}, InboxRefreshFn = nil, ProfileLiveUpdater = nil, GlobalCountLabel = nil,
+		HomeStoriesRefreshFn = nil,
+		TypingUsers = { Server = {}, Global = {}, DM = {} },
+		Cache = { Server = {}, Global = {}, DMs = {} },
+		CloseFriends = {}, Vault = {},
+		ActiveBroadcastMusic = nil, LastBroadcastMusicId = "", LastBroadcastCachingId = "",
+		BroadcastMusicMutedLocally = false, BroadcastSyncSeq = 0, BroadcastDriftId = nil,
+		BroadcastSearchResults = {},
+		Profiles = {}, Followers = {}, Following = {}, Requests = {}, SentRequests = {},
+		Blocks = {}, BlockedBy = {}, Presence = {}, Notifs = {}, SeenNotifIds = {}, UnreadNotifs = 0,
+		StoriesByUid = {}, SeenStoryIds = {}, PrefetchedAudio = {},
+		MusicLibrary = {}, MusicSearchResults = {}, Entitlements = {},
+		NotesByUid = {}, DuoByUid = {}, ServerCharFX = {},
+		PreviewCharFX = nil, CharFXSeq = 0, CharFXActiveMode = "",
+		StoreConfig = {
+			decorationPriceINR = 300, themePriceINR = 300, charFXPriceINR = 100, chatStylePriceINR = 300,
+			customTitlePriceINR = 150, bundlePriceINR = 799, broadcastPassPriceINR = 1500,
+			discordContact = "official_zayn", discordServer = "ZAYN UI LAB (@official_zayn)", discordURL = "",
+			disabledDecorations = {}, disabledThemes = {}, disabledCharFX = {}, disabledChatStyles = {}, disabledTitles = {}, priceOverrides = {},
+		},
+		PreviewDecoration = nil, PreviewTheme = nil, PreviewTitle = nil,
+	},
+
+	_conns = {},
+	_ownedGuis = {},
+	_anims = {},
+	_animIdSeq = 0,
+	_screenCleanup = {},
+}
+
+function Z100.IsAlive()
+	return Z100.IS_ALIVE == true
+end
+
+function Z100.RegisterOwnedGui(gui)
+	if gui then
+		table.insert(Z100._ownedGuis, gui)
+	end
+	return gui
+end
+
+local function scrubOwn3DFXFromWorkspace()
+	pcall(function()
+		for _, plr in ipairs(Players:GetPlayers()) do
+			local char = plr.Character
+			if char then
+				for _, ch in ipairs(char:GetChildren()) do
+					if tostring(ch.Name):match("^ZaynV10[345]_3DFX_") then
+						for _, desc in ipairs(ch:GetDescendants()) do
+							if desc:IsA("PointLight") or desc:IsA("SpotLight") or desc:IsA("SurfaceLight") then
+								pcall(function() desc.Enabled = false; desc.Brightness = 0; desc.Range = 0; desc:Destroy() end)
+							elseif desc:IsA("ParticleEmitter") or desc:IsA("Trail") or desc:IsA("Beam") then
+								pcall(function() desc.Enabled = false; desc:Destroy() end)
+							end
+						end
+						pcall(function() ch:Destroy() end)
+					end
+				end
+			end
+		end
+	end)
+end
+
+local cleanupExecuted = false
+function Z100.Cleanup()
+	if cleanupExecuted then return end
+	cleanupExecuted = true
+	Z100.IS_ALIVE = false
+
+	if Z100.Backend and type(Z100.Backend.MarkOfflineNow) == "function" then
+		pcall(Z100.Backend.MarkOfflineNow)
+	end
+
+	if type(ENV) == "table" and type(ENV[SEALED_INSTANCE_KEY]) == "table" and ENV[SEALED_INSTANCE_KEY].SessionId == SESSION_ID then
+		ENV[SEALED_INSTANCE_KEY].IS_ALIVE = false
+	end
+
+	if Z100.TitleFX and type(Z100.TitleFX.CleanupAll) == "function" then
+		pcall(Z100.TitleFX.CleanupAll)
+	end
+
+	if Z100.CharFX and type(Z100.CharFX.CleanupAll) == "function" then
+		pcall(Z100.CharFX.CleanupAll)
+	end
+	scrubOwn3DFXFromWorkspace()
+
+	if Z100.State.BroadcastDriftId and Z100.Anim.Unregister then
+		pcall(Z100.Anim.Unregister, Z100.State.BroadcastDriftId)
+		Z100.State.BroadcastDriftId = nil
+	end
+
+	for _, conn in ipairs(Z100._conns) do
+		pcall(function()
+			conn:Disconnect()
+		end)
+	end
+	table.clear(Z100._conns)
+	table.clear(Z100._anims)
+	table.clear(Z100.State.ActiveTimeLabels)
+	Z100.State.InboxRefreshFn = nil
+	Z100.State.ProfileLiveUpdater = nil
+	Z100.State.GlobalCountLabel = nil
+	Z100.State.HomeStoriesRefreshFn = nil
+
+	for _, fn in ipairs(Z100._screenCleanup) do
+		pcall(fn)
+	end
+	table.clear(Z100._screenCleanup)
+
+	pcall(function()
+		if SoundService then
+			for _, sName in ipairs({ "ZaynV100_MusicAudio", "ZaynV100_StoryAudio", "ZaynV100_BroadcastMusicAudio" }) do
+				local s = SoundService:FindFirstChild(sName)
+				if s then
+					s:Stop()
+					s:Destroy()
+				end
+			end
+		end
+	end)
+
+	pcall(function()
+		if Lighting then
+			local bl = Lighting:FindFirstChild("ZaynV100_Blur")
+			if bl then bl:Destroy() end
+		end
+	end)
+
+	for _, gui in ipairs(Z100._ownedGuis) do
+		pcall(function()
+			if gui and gui.Parent then
+				gui:Destroy()
+			end
+		end)
+	end
+	table.clear(Z100._ownedGuis)
+end
+
+if type(ENV) == "table" then
+	ENV[SEALED_INSTANCE_KEY] = {
+		SessionId = SESSION_ID,
+		IS_ALIVE = true,
+		Cleanup = Z100.Cleanup,
+	}
+end
+
+-- ========================================================================= --
+-- [SECTION D : SYNCED CLOCK, DYNAMIC JOBID, UTF-8 SAFE TRIMMER & UTILITIES]
+-- ========================================================================= --
+do
+	local MONTH_MAP = { Jan = 1, Feb = 2, Mar = 3, Apr = 4, May = 5, Jun = 6, Jul = 7, Aug = 8, Sep = 9, Oct = 10, Nov = 11, Dec = 12 }
+
+	function Z100.Util.RefreshJobId()
+		local liveRaw = tostring(game.JobId or "")
+		if liveRaw ~= "" then
+			Z100.State.RawJobId = liveRaw:sub(1, 80)
+			Z100.State.JobId = (liveRaw:gsub("[^%w_]", "")):sub(1, 80)
+		elseif Z100.State.JobId == "" then
+			Z100.State.JobId = (("PLACE_" .. tostring(game.PlaceId)):gsub("[^%w_]", "")):sub(1, 80)
+		end
+		return Z100.State.JobId
+	end
+
+	function Z100.Util.SafeSub(str, maxBytes)
+		local s = tostring(str or ""):gsub("[%z\1-\8\11\12\14-\31]", "")
+		local limit = tonumber(maxBytes) or 64
+		if #s <= limit then return s end
+		local cut = s:sub(1, limit)
+		if type(utf8) == "table" and type(utf8.len) == "function" then
+			while #cut > 0 do
+				local ok, len = pcall(utf8.len, cut)
+				if ok and len ~= nil then return cut end
+				cut = cut:sub(1, #cut - 1)
+			end
+		end
+		return cut
+	end
+
+	local function parseHttpDate(dateStr)
+		if type(dateStr) ~= "string" then return nil end
+		local day, mon, year, hr, min, sec = dateStr:match("%a+,%s+(%d+)%s+(%a+)%s+(%d+)%s+(%d+):(%d+):(%d+)")
+		if not day then return nil end
+		local mNum = MONTH_MAP[mon]; if not mNum then return nil end
+		local ok, ts = pcall(os.time, { year = tonumber(year), month = mNum, day = tonumber(day), hour = tonumber(hr), min = tonumber(min), sec = tonumber(sec) })
+		if not ok or not ts then return nil end
+		local localNow = os.time()
+		local utcAsLocal = os.time(os.date("!*t", localNow))
+		return ts + (localNow - utcAsLocal)
+	end
+
+	function Z100.Util.CalibrateClockFromHeaders(headers)
+		if type(headers) ~= "table" then return end
+		local srvTs = parseHttpDate(headers["date"] or headers["Date"] or headers["DATE"])
+		if srvTs and srvTs > 1700000000 then
+			local diff = srvTs - os.time()
+			if not Z100.State.ClockCalibrated or math.abs(diff - Z100.State.ClockOffset) > 2 then
+				Z100.State.ClockOffset = diff
+				Z100.State.ClockCalibrated = true
+			end
+		end
+	end
+
+	function Z100.Util.NowPrecise()
+		local ok, srvTime = pcall(function() return workspace:GetServerTimeNow() end)
+		if ok and type(srvTime) == "number" and srvTime > 1700000000 then return srvTime end
+		local calc = os.time() + (tonumber(Z100.State.ClockOffset) or 0)
+		return (calc > 1700000000) and calc or 1750000000
+	end
+
+	function Z100.Util.Now() return math.floor(Z100.Util.NowPrecise()) end
+
+	Z100.State.SessionBootTime = Z100.Util.Now()
+
+	function Z100.Util.ApplyAutoRPName(customName)
+		local targetName = tostring(customName or Z100.Config.AutoRPName or "🌻 ᴢᴀʏɴ ᴄʜᴀᴛ 🌻")
+		task.spawn(function()
+			if not ReplicatedStorage then return end
+			pcall(function()
+				local re = ReplicatedStorage:FindFirstChild("RE")
+				if re then
+					local nameRemote = re:FindFirstChild("1RPNam1eTex1t")
+					if nameRemote and nameRemote:IsA("RemoteEvent") then nameRemote:FireServer("RolePlayName", targetName); return end
+				end
+				for _, desc in ipairs(ReplicatedStorage:GetDescendants()) do
+					if desc:IsA("RemoteEvent") then
+						local nLow = desc.Name:lower()
+						if nLow:find("rpname") or nLow:find("roleplayname") or nLow == "1rpnam1etex1t" then
+							pcall(function() desc:FireServer("RolePlayName", targetName) end)
+							pcall(function() desc:FireServer(targetName) end)
+							break
+						end
+					end
+				end
+			end)
+		end)
+	end
+
+	local cachedGameName = nil
+	function Z100.Util.GetCurrentGameName()
+		if cachedGameName then return cachedGameName end
+		local ok, info = pcall(function() return MarketplaceService and MarketplaceService:GetProductInfo(game.PlaceId) or nil end)
+		local rawName = (ok and type(info) == "table" and type(info.Name) == "string" and info.Name ~= "") and info.Name or ("Game #" .. tostring(game.PlaceId))
+		cachedGameName = Z100.Util.SafeSub(rawName, 60)
+		return cachedGameName
+	end
+
+	function Z100.Util.JoinUserServer(placeId, rawJobId, targetName)
+		local pid, jid = tonumber(placeId), tostring(rawJobId or "")
+		local p = Z100.Theme.Get and Z100.Theme.Get() or nil
+		local dangerCol = (p and p.Danger) or Color3.fromRGB(235, 62, 84)
+		local successCol = (p and p.Success) or Color3.fromRGB(16, 212, 142)
+		local accentCol = (p and p.Accent) or Color3.fromRGB(157, 78, 255)
+		if not pid or pid <= 0 or jid == "" then
+			if Z100.UI.ShowToast then Z100.UI.ShowToast("Join Unavailable", "Server info available nahi hai.", dangerCol) end; return
+		end
+		if jid == tostring(game.JobId) then
+			if Z100.UI.ShowToast then Z100.UI.ShowToast("Same Server", "Aap already inke hi server me ho!", successCol) end; return
+		end
+		if not TeleportService then return end
+		if Z100.UI.ShowToast then Z100.UI.ShowToast("Joining Server...", tostring(targetName or "User") .. " ke server me join ho raha hai...", accentCol) end
+		local ok, err = pcall(function() TeleportService:TeleportToPlaceInstance(pid, jid, LocalPlayer) end)
+		if not ok and Z100.UI.ShowToast then Z100.UI.ShowToast("Join Failed", tostring(err):sub(1, 50), dangerCol) end
+	end
+
+	function Z100.Util.TrackConn(conn) if conn then table.insert(Z100._conns, conn) end; return conn end
+	function Z100.Util.TrackScreenCleanup(fn) if type(fn) == "function" then table.insert(Z100._screenCleanup, fn) end end
+	function Z100.Util.RunScreenCleanup() for _, fn in ipairs(Z100._screenCleanup) do pcall(fn) end; table.clear(Z100._screenCleanup) end
+
+	function Z100.Util.RandomGuiName()
+		return "Z105_Core_" .. tostring(Z100.SessionId)
+	end
+
+	function Z100.Util.NormalizeUid(uid)
+		local str = tostring(uid or ""):gsub("[^%d]", "")
+		local num = tonumber(str)
+		if str == "" or not num or num <= 0 then return nil end
+		return str
+	end
+
+	function Z100.Util.CountKeys(tbl)
+		if type(tbl) ~= "table" then return 0 end
+		local count = 0
+		for _, v in pairs(tbl) do if v ~= nil and v ~= false then count = count + 1 end end
+		return count
+	end
+
+	function Z100.Util.FormatNumber(n)
+		local s = tostring(math.floor(tonumber(n) or 0))
+		while true do local k; s, k = s:gsub("^(-?%d+)(%d%d%d)", "%1,%2"); if k == 0 then break end end
+		return s
+	end
+
+	function Z100.Util.FormatDuration(seconds)
+		local s = math.max(0, math.floor(tonumber(seconds) or 0))
+		return string.format("%d:%02d", math.floor(s / 60), s % 60)
+	end
+
+	function Z100.Util.TimeAgo(ts)
+		local diff = math.max(0, Z100.Util.Now() - (tonumber(ts) or Z100.Util.Now()))
+		if diff < 60 then return "Just now"
+		elseif diff < 3600 then return tostring(math.floor(diff / 60)) .. "m ago"
+		elseif diff < 86400 then return tostring(math.floor(diff / 3600)) .. "h ago"
+		else return tostring(math.floor(diff / 86400)) .. "d ago" end
+	end
+
+	function Z100.Util.RegisterTimeLabel(lbl, senderDisplay, ts, prefixHtml, suffixHtml)
+		if not lbl or not lbl:IsA("TextLabel") then return end
+		table.insert(Z100.State.ActiveTimeLabels, {
+			label = lbl,
+			display = tostring(senderDisplay or "User"),
+			time = tonumber(ts) or Z100.Util.Now(),
+			prefixHtml = tostring(prefixHtml or ""),
+			suffixHtml = tostring(suffixHtml or ""),
+		})
+	end
+
+	function Z100.Util.RefreshAllTimeLabels()
+		local p = Z100.Theme.Get and Z100.Theme.Get() or nil
+		local mutedCol = (p and p.TextMuted) or Color3.fromRGB(130, 134, 156)
+		local list = Z100.State.ActiveTimeLabels
+		for idx = #list, 1, -1 do
+			local item = list[idx]
+			if not item.label or not item.label.Parent then
+				table.remove(list, idx)
+			else
+				item.label.Text = item.prefixHtml
+					.. Z100.Util.EscapeRichText(item.display)
+					.. item.suffixHtml
+					.. "  "
+					.. Z100.Util.RichFont(Z100.Util.TimeAgo(item.time), mutedCol, 9)
+			end
+		end
+	end
+
+	function Z100.Util.GenerateKey(len)
+		local pool, out = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789", {}
+		for i = 1, (len or 16) do local r = math.random(1, #pool); out[i] = pool:sub(r, r) end
+		return table.concat(out)
+	end
+
+	function Z100.Util.URLEncode(str)
+		local ok, encoded = pcall(function() return HttpService:UrlEncode(tostring(str or "")) end)
+		if ok and type(encoded) == "string" then return encoded end
+		return (tostring(str or ""):gsub("([^%w%-_%.~])", function(c) return string.format("%%%02X", string.byte(c)) end))
+	end
+
+	function Z100.Util.IsAdmin(uid, username)
+		if uid ~= nil then
+			local uStr = Z100.Util.NormalizeUid(uid)
+			if uStr ~= nil and Z100.Config.AdminUIDs[uStr] == true then return true end
+			if type(username) == "string" and username ~= "" then
+				return Z100.Config.AdminUsernames[username:lower()] == true
+			end
+			return false
+		end
+		if type(username) == "string" and username ~= "" then
+			return Z100.Config.AdminUsernames[username:lower()] == true
+		end
+		local myStr = Z100.Util.NormalizeUid(LocalPlayer.UserId)
+		local myLow = tostring(LocalPlayer.Name):lower()
+		return (myStr ~= nil and Z100.Config.AdminUIDs[myStr] == true) or (Z100.Config.AdminUsernames[myLow] == true)
+	end
+
+	function Z100.Util.CopyText(str)
+		if not Exec.SetClipboard then return false end
+		return pcall(Exec.SetClipboard, tostring(str or ""))
+	end
+
+	function Z100.Util.EscapeRichText(str)
+		return tostring(str or ""):gsub("&", "&amp;"):gsub("<", "&lt;"):gsub(">", "&gt;"):gsub('"', "&quot;"):gsub("'", "&apos;")
+	end
+
+	function Z100.Util.ColorToHex(col)
+		if typeof(col) == "Color3" then
+			return string.format("%02X%02X%02X", math.clamp(math.floor(col.R * 255 + 0.5), 0, 255), math.clamp(math.floor(col.G * 255 + 0.5), 0, 255), math.clamp(math.floor(col.B * 255 + 0.5), 0, 255))
+		end
+		return "FFFFFF"
+	end
+
+	function Z100.Util.RichFont(text, color3Obj, sizeNum)
+		local safeText, attrs = Z100.Util.EscapeRichText(text), {}
+		if typeof(color3Obj) == "Color3" then table.insert(attrs, 'color="#' .. Z100.Util.ColorToHex(color3Obj) .. '"')
+		elseif type(color3Obj) == "string" and color3Obj:match("^#?%x%x%x%x%x%x$") then table.insert(attrs, 'color="#' .. color3Obj:gsub("^#", "") .. '"') end
+		if tonumber(sizeNum) then table.insert(attrs, 'size="' .. tostring(math.max(8, math.floor(tonumber(sizeNum) + 0.5))) .. '"') end
+		return #attrs == 0 and safeText or ("<font " .. table.concat(attrs, " ") .. ">" .. safeText .. "</font>")
+	end
+
+	function Z100.Util.SanitizePreviewText(txt)
+		if not txt then return "" end
+		local _, _, inner = tostring(txt):match("^%[RPL::(.-)::(.-)::RPL%]%s*(.*)")
+		local clean = inner or tostring(txt)
+		if clean:sub(1, 5) == "[EDT]" then clean = clean:sub(6) end
+		if clean:match("^%[BCM_CARD::") then return "[Server Radio Broadcast]" end
+		if clean:match("^%[MEDIA::") then return "[Image]" end
+		if clean:match("^%[STICKER://") or clean:match("^%[KLIPY_STK::") then return "[Sticker]" end
+		if clean:match("^%[STORY_RPL::") then return "[Story Reply]" end
+		return clean:gsub("<[^>]+>", "")
+	end
+
+	local prefix = Exec.UseSubFolder and (Exec.CacheDir .. "/") or "ZaynV105_"
+	Z100.LocalFiles = {
+		Prefs = prefix .. "prefs_v1050_" .. Z100.MyNameLower .. ".json",
+		CloseFriends = prefix .. "cf_" .. Z100.MyNameLower .. ".json",
+		Vault = prefix .. "vault_" .. Z100.MyNameLower .. ".json",
+		LastRead = prefix .. "read_" .. Z100.MyNameLower .. ".json",
+		BanLock = prefix .. "titan_lock.sys",
+		MediaPrefix = prefix .. "media_",
+		AudioPrefix = prefix .. "audio_",
+	}
+
+	function Z100.Util.ReadLocalJSON(path, defaultVal)
+		if not Exec.HasFiles then return defaultVal end
+		local okE, exists = pcall(Exec.IsFile, path)
+		if not okE or not exists then return defaultVal end
+		local okR, raw = pcall(Exec.ReadFile, path)
+		if not okR or type(raw) ~= "string" or raw == "" then return defaultVal end
+		local okD, tbl = pcall(function() return HttpService:JSONDecode(raw) end)
+		return (okD and type(tbl) == "table") and tbl or defaultVal
+	end
+
+	function Z100.Util.WriteLocalJSON(path, tbl)
+		if not Exec.WriteFile then return false end
+		return pcall(function() Exec.WriteFile(path, HttpService:JSONEncode(tbl)) end)
+	end
+
+	function Z100.Util.SavePrefs() Z100.Util.WriteLocalJSON(Z100.LocalFiles.Prefs, Z100.State.Prefs) end
+
+	do
+		local savedPrefs = Z100.Util.ReadLocalJSON(Z100.LocalFiles.Prefs, nil)
+		local validThemes = { Black = true, Pink = true, Glass = true, White = true }
+		if type(savedPrefs) == "table" then
+			for k, v in pairs(savedPrefs) do
+				if Z100.State.Prefs[k] ~= nil and type(Z100.State.Prefs[k]) == type(v) then
+					if k == "UITheme" and not validThemes[v] then
+						Z100.State.Prefs.UITheme = "Black"
+					else
+						Z100.State.Prefs[k] = v
+					end
+				end
+			end
+		end
+		Z100.State.CloseFriends = Z100.Util.ReadLocalJSON(Z100.LocalFiles.CloseFriends, {})
+		Z100.State.Vault = Z100.Util.ReadLocalJSON(Z100.LocalFiles.Vault, {})
+	end
+
+	-- ===================================================================== --
+	-- [SECTION E : ALL-DEVICE E2E CRYPTO (EXACT 16-CHAR SIGN FOR RULES)]
+	-- ===================================================================== --
+	local B64_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+	Z100.Crypto.ServerSalt = "MATRIX_QUANTUM_CORE_CIPHER_SHIELD_V59_"
+	Z100.Crypto.GlobalSalt = "ZAYN_GLOBAL_HYPER_SCALE_CIPHER_V1008_"
+	local DM_SALT = "A7D9E4B2C1F03E5D8A91624B5C3D2E7F8A9B1C3D4E6F8A2B5C7D9E1F0A2B4C6D"
+
+	function Z100.Crypto.B64Encode(str)
+		return (str:gsub(".", function(c)
+			local r, b = "", c:byte()
+			for idx = 8, 1, -1 do r = r .. (b % 2^idx - b % 2^(idx - 1) > 0 and "1" or "0") end
+			return r
+		end) .. "0000"):gsub("%d%d%d?%d?%d?%d?", function(bits)
+			if #bits < 6 then return "" end
+			local val = 0
+			for idx = 1, 6 do val = val + (bits:sub(idx, idx) == "1" and 2^(6 - idx) or 0) end
+			return B64_CHARS:sub(val + 1, val + 1)
+		end) .. ({ "", "==", "=" })[#str % 3 + 1]
+	end
+
+	function Z100.Crypto.B64Decode(str)
+		local clean = tostring(str or ""):gsub("[^" .. B64_CHARS .. "=]", "")
+		return clean:gsub(".", function(c)
+			if c == "=" then return "" end
+			local r, f = "", (B64_CHARS:find(c) - 1)
+			for idx = 6, 1, -1 do r = r .. (f % 2^idx - f % 2^(idx - 1) > 0 and "1" or "0") end
+			return r
+		end):gsub("%d%d%d?%d?%d?%d?%d?%d?", function(bits)
+			if #bits ~= 8 then return "" end
+			local val = 0
+			for idx = 1, 8 do val = val + (bits:sub(idx, idx) == "1" and 2^(8 - idx) or 0) end
+			return string.char(val)
+		end)
+	end
+
+	function Z100.Crypto.HexEncode(str) return (tostring(str or ""):gsub(".", function(c) return string.format("%02X", string.byte(c)) end)) end
+	function Z100.Crypto.HexDecode(hex) return (tostring(hex or ""):gsub("..", function(cc) return string.char(tonumber(cc, 16) or 32) end)) end
+
+	function Z100.Crypto.Hash(str)
+		local h1, h2, s = 5381, 2166136261, tostring(str or "")
+		for idx = 1, #s do
+			local b = string.byte(s, idx)
+			h1 = bit32.band(h1 * 33 + b, 0xFFFFFFFF)
+			local x = bit32.bxor(h2, b)
+			h2 = bit32.band(x * 131 + bit32.rshift(x, 7), 0xFFFFFFFF)
+		end
+		return string.format("%08x%08x", h1, h2)
+	end
+
+	function Z100.Crypto.Sign(key, payload)
+		return Z100.Crypto.Hash(key .. "::V100_SIGN::" .. payload .. "::" .. key)
+	end
+
+	function Z100.Crypto.SignSystemWelcome(jobId, uidStr, ts)
+		return Z100.Crypto.Hash(tostring(Z100.Config.SystemWelcomeSecret) .. "::" .. tostring(jobId) .. "::" .. tostring(uidStr) .. "::" .. tostring(math.floor(tonumber(ts) or 0)))
+	end
+
+	function Z100.Crypto.GetDMKey(u1, u2)
+		local a = tostring(u1 or ""):lower():gsub("^%s+", ""):gsub("%s+$", "")
+		local b = tostring(u2 or ""):lower():gsub("^%s+", ""):gsub("%s+$", "")
+		return (a < b) and (a .. "_" .. b .. "_" .. DM_SALT) or (b .. "_" .. a .. "_" .. DM_SALT)
+	end
+
+	local function xorStream(key, text)
+		local out, kLen = {}, #key
+		for idx = 1, #text do out[idx] = string.char(bit32.bxor(string.byte(text, idx), string.byte(key, (idx - 1) % kLen + 1))) end
+		return table.concat(out)
+	end
+
+	function Z100.Crypto.Encrypt(key, plainText)
+		local enc = Z100.Crypto.B64Encode(xorStream(key, tostring(plainText or "")))
+		return enc, Z100.Crypto.Sign(key, enc)
+	end
+
+	function Z100.Crypto.Decrypt(key, encText, sig, strictVerify)
+		if type(encText) ~= "string" or encText == "" then return nil end
+		if strictVerify and type(sig) == "string" and sig ~= "" then
+			if Z100.Crypto.Sign(key, encText) ~= sig then return nil end
+		end
+		local ok, raw = pcall(Z100.Crypto.B64Decode, encText)
+		if not ok or type(raw) ~= "string" or raw == "" then return nil end
+		local plain = xorStream(key, raw)
+		return (type(plain) == "string" and plain ~= "") and plain or nil
+	end
+
+	-- ===================================================================== --
+	-- [SECTION F : LOCKED DIRECT FIREBASE RTDB HTTP ENGINE (HARDENED RETRY)]
+	-- ===================================================================== --
+	local function parseDbError(bodyStr)
+		if type(bodyStr) ~= "string" or bodyStr == "" then return true, "Empty network response" end
+		if bodyStr:match("^%s*<") then return true, "Database returned unexpected HTML response" end
+		local ok, dec = pcall(function() return HttpService:JSONDecode(bodyStr) end)
+		if ok and type(dec) == "table" and dec.error ~= nil then return true, tostring(dec.error) end
+		return false, nil
+	end
+
+	local function normalizeHttpRes(res)
+		if type(res) ~= "table" then return nil end
+		local status = tonumber(res.StatusCode or res.Status or res.status_code or res.status)
+		local successFlag = res.Success
+		if successFlag == nil then successFlag = res.success end
+		if not status then status = (successFlag == false) and 500 or 200 end
+		local body = res.Body
+		if body == nil then body = res.body end
+		if body == nil then body = res.Data or res.data or "" end
+		local hdrs = (type(res.Headers) == "table" and res.Headers)
+			or (type(res.headers) == "table" and res.headers)
+			or {}
+		return {
+			StatusCode = status,
+			Success = (successFlag ~= false) and (status >= 200 and status < 400),
+			Body = tostring(body or ""),
+			Headers = hdrs,
+		}
+	end
+
+	local function cloneReqPayload(reqPayload)
+		local freshHeaders = {}
+		if type(reqPayload.Headers) == "table" then
+			for k, v in pairs(reqPayload.Headers) do
+				freshHeaders[k] = v
+			end
+		end
+		local copy = {
+			Url = reqPayload.Url,
+			Method = reqPayload.Method,
+			Headers = freshHeaders,
+		}
+		if reqPayload.Body ~= nil then
+			copy.Body = reqPayload.Body
+		end
+		return copy
+	end
+
+	local function invokeLockedRequest(reqPayload)
+		local fallbackRes = nil
+		for _, fn in ipairs(HTTP_SNAPSHOT.RequestFns) do
+			local ok, rawRes = pcall(fn, cloneReqPayload(reqPayload))
+			if ok then
+				local norm = normalizeHttpRes(rawRes)
+				if norm then
+					if norm.StatusCode >= 200 and norm.StatusCode < 400 then
+						return norm
+					end
+					if not fallbackRes then
+						fallbackRes = norm
+					end
+				end
+			end
+		end
+		return fallbackRes
+	end
+
+	function Z100.DB.FormatError(errMsg)
+		local msg = tostring(errMsg or "Network error")
+		if msg:lower():find("permission") then return "Firebase Permission Denied (Check RTDB Rules)" end
+		return msg
+	end
+
+	local function updateCloudHealth(fullUrl, normRes)
+		if tostring(fullUrl or ""):sub(1, #Z100.Config.FirebaseURL) ~= Z100.Config.FirebaseURL then return end
+		if normRes and normRes.StatusCode >= 200 and normRes.StatusCode < 400 then
+			Z100.State.CloudConnected = true
+			Z100.State.LastCloudError = ""
+		else
+			Z100.State.CloudConnected = false
+			local code = normRes and normRes.StatusCode or 0
+			local _, errTxt = parseDbError(normRes and normRes.Body or "")
+			Z100.State.LastCloudError = "HTTP " .. tostring(code) .. (errTxt and (" - " .. tostring(errTxt):sub(1, 34)) or "")
+		end
+	end
+
+	function Z100.DB.RawRequest(fullUrl, method, body, extraHeaders, _timeoutSec)
+		local upperMethod = string.upper(method or "GET")
+		local isFirebase = tostring(fullUrl or ""):sub(1, #Z100.Config.FirebaseURL) == Z100.Config.FirebaseURL
+
+		if upperMethod == "GET" then
+			local hdrs = {}
+			if isFirebase then
+				hdrs["Accept"] = "application/json"
+			end
+			if type(extraHeaders) == "table" then
+				for k, v in pairs(extraHeaders) do hdrs[k] = v end
+			end
+
+			local norm = nil
+			if #HTTP_SNAPSHOT.RequestFns > 0 then
+				norm = invokeLockedRequest({
+					Url = fullUrl,
+					Method = "GET",
+					Headers = hdrs,
+				})
+			end
+
+			if (not norm or norm.StatusCode == 0 or norm.StatusCode == 401 or norm.StatusCode == 403 or norm.StatusCode >= 500 or (not norm.Success and norm.Body == "")) and (type(extraHeaders) ~= "table" or next(extraHeaders) == nil) then
+				local okH, rawBody = HTTP_SNAPSHOT.HttpGetFn(fullUrl)
+				if okH and rawBody ~= "" then
+					norm = { StatusCode = 200, Success = true, Body = rawBody, Headers = {} }
+					if isFirebase and Z100.State.CloudTransport == "Direct" then
+						Z100.State.CloudTransport = "HttpGet"
+					end
+				end
+			end
+
+			if norm then
+				if norm.StatusCode >= 200 and norm.StatusCode < 400 and not Z100.State.ClockCalibrated then
+					pcall(Z100.Util.CalibrateClockFromHeaders, norm.Headers)
+				end
+				updateCloudHealth(fullUrl, norm)
+				return norm
+			end
+
+			local failRes = { StatusCode = 500, Success = false, Body = '{"error":"Executor GET failed"}', Headers = {} }
+			updateCloudHealth(fullUrl, failRes)
+			return failRes
+		end
+
+		if #HTTP_SNAPSHOT.RequestFns == 0 then
+			local failRes = { StatusCode = 500, Success = false, Body = '{"error":"Executor has no request()"}', Headers = {} }
+			updateCloudHealth(fullUrl, failRes)
+			return failRes
+		end
+
+		local encodedBody = nil
+		if body ~= nil and upperMethod ~= "DELETE" then
+			local okEnc, encStr = pcall(function()
+				return type(body) == "string" and body or HttpService:JSONEncode(body)
+			end)
+			if not okEnc or type(encStr) ~= "string" then
+				local failRes = { StatusCode = 400, Success = false, Body = '{"error":"JSON encode failed"}', Headers = {} }
+				updateCloudHealth(fullUrl, failRes)
+				return failRes
+			end
+			encodedBody = encStr
+		end
+
+		local function buildHeaders(overrideMethod)
+			local hdrs = {}
+			if isFirebase then
+				hdrs["Accept"] = "application/json"
+			end
+			if upperMethod ~= "DELETE" or overrideMethod then
+				hdrs["Content-Type"] = "application/json"
+			end
+			if type(extraHeaders) == "table" then
+				for k, v in pairs(extraHeaders) do hdrs[k] = v end
+			end
+			if overrideMethod then
+				hdrs["X-HTTP-Method-Override"] = overrideMethod
+			end
+			return hdrs
+		end
+
+		local function sendDirect()
+			local req = { Url = fullUrl, Method = upperMethod, Headers = buildHeaders(nil) }
+			if encodedBody ~= nil then req.Body = encodedBody end
+			return invokeLockedRequest(req)
+		end
+
+		local function sendPostOverride()
+			local req = { Url = fullUrl, Method = "POST", Headers = buildHeaders(upperMethod) }
+			req.Body = (encodedBody ~= nil) and encodedBody or ""
+			return invokeLockedRequest(req)
+		end
+
+		local canOverride = isFirebase and (upperMethod == "PUT" or upperMethod == "DELETE")
+		local norm = nil
+
+		if canOverride and Exec.ForcePostOverride then
+			norm = sendPostOverride()
+		else
+			norm = sendDirect()
+			local isPermissionErr = norm and norm.Body:lower():find("permission") ~= nil
+			local isFakeNull401 = norm and norm.StatusCode == 401 and (norm.Body == "null" or norm.Body == "")
+			local shouldTryOverride = canOverride and (not isPermissionErr) and (
+				not norm
+				or norm.StatusCode == 0
+				or norm.StatusCode == 405
+				or norm.StatusCode >= 500
+				or isFakeNull401
+				or (not norm.Success and norm.StatusCode ~= 401 and norm.StatusCode ~= 400)
+			)
+			if shouldTryOverride then
+				local ovRes = sendPostOverride()
+				if ovRes and ovRes.StatusCode >= 200 and ovRes.StatusCode < 400 then
+					Exec.ForcePostOverride = true
+					Z100.State.CloudTransport = "POST-Override"
+					norm = ovRes
+				elseif ovRes and not norm then
+					norm = ovRes
+				end
+			end
+		end
+
+		if norm then
+			if norm.StatusCode >= 200 and norm.StatusCode < 400 and not Z100.State.ClockCalibrated then
+				pcall(Z100.Util.CalibrateClockFromHeaders, norm.Headers)
+			end
+			updateCloudHealth(fullUrl, norm)
+			return norm
+		end
+
+		local failRes = { StatusCode = 500, Success = false, Body = '{"error":"Executor HTTP request failed"}', Headers = {} }
+		updateCloudHealth(fullUrl, failRes)
+		return failRes
+	end
+
+	function Z100.DB.BuildUrl(nodePath, _unused, extraQuery)
+		local clean = tostring(nodePath or ""):gsub("^/+", ""):gsub("%.json$", "")
+		local url = Z100.Config.FirebaseURL:gsub("/+$", "") .. "/" .. clean .. ".json"
+		if type(extraQuery) == "string" and extraQuery ~= "" then url = url .. "?" .. extraQuery end
+		return url
+	end
+
+	function Z100.DB.Get(nodePath)
+		local res = Z100.DB.RawRequest(Z100.DB.BuildUrl(nodePath), "GET")
+		if (res.StatusCode == 200 or res.StatusCode == 304) and res.Body ~= "null" and res.Body ~= "" and not res.Body:match("^%s*<") then
+			local ok, data = pcall(function() return HttpService:JSONDecode(res.Body) end)
+			if ok then
+				if type(data) == "table" and data.error ~= nil then return nil, Z100.DB.FormatError(data.error) end
+				return data, nil
+			end
+		end
+		if res.StatusCode >= 400 then
+			local _, errText = parseDbError(res.Body)
+			return nil, Z100.DB.FormatError(errText or ("HTTP " .. tostring(res.StatusCode)))
+		end
+		return nil, nil
+	end
+
+	function Z100.DB.GetLimited(nodePath, _limitCount)
+		return Z100.DB.Get(nodePath)
+	end
+
+	function Z100.DB.Put(nodePath, dataValue)
+		local okEnc, encoded = pcall(function()
+			return type(dataValue) == "string" and dataValue or HttpService:JSONEncode(dataValue)
+		end)
+		if not okEnc or type(encoded) ~= "string" then
+			return false, "Invalid JSON payload"
+		end
+		local res = Z100.DB.RawRequest(Z100.DB.BuildUrl(nodePath), "PUT", encoded)
+		if res.StatusCode >= 400 then
+			local _, errText = parseDbError(res.Body)
+			return false, Z100.DB.FormatError(errText or ("HTTP " .. tostring(res.StatusCode)))
+		end
+		local hasErr, errMsg = parseDbError(res.Body)
+		return (not hasErr), (hasErr and Z100.DB.FormatError(errMsg) or nil)
+	end
+
+	local lastAsyncErrClock = 0
+	function Z100.DB.PutAsync(nodePath, dataValue, onDone)
+		local okEnc, encoded = pcall(function()
+			return type(dataValue) == "string" and dataValue or HttpService:JSONEncode(dataValue)
+		end)
+		if not okEnc or type(encoded) ~= "string" then
+			if type(onDone) == "function" then pcall(onDone, false, "Invalid JSON") end
+			return
+		end
+		task.spawn(function()
+			if not Z100.IsAlive() then return end
+			local res = nil
+			for attempt = 1, 3 do
+				if not Z100.IsAlive() then return end
+				res = Z100.DB.RawRequest(Z100.DB.BuildUrl(nodePath), "PUT", encoded)
+				if res and res.StatusCode >= 200 and res.StatusCode < 400 then
+					local hasErr = parseDbError(res.Body)
+					if not hasErr then
+						if type(onDone) == "function" then pcall(onDone, true, nil) end
+						return
+					end
+				end
+				if attempt < 3 then task.wait(0.35 * attempt) end
+			end
+			local code = res and res.StatusCode or 0
+			local _, errTxt = parseDbError(res and res.Body or "")
+			local msg = "HTTP " .. tostring(code) .. " | " .. tostring(errTxt or (res and res.Body) or "Failed"):sub(1, 55)
+			warn("[ZAYN WRITE FAIL] " .. tostring(nodePath) .. " -> " .. msg)
+			if type(onDone) == "function" then pcall(onDone, false, msg) end
+			if os.clock() - lastAsyncErrClock > 5 then
+				lastAsyncErrClock = os.clock()
+				if Z100.UI and Z100.UI.ShowToast then
+					Z100.UI.ShowToast("Sync Failed (" .. tostring(Exec.Name) .. ")", msg, Color3.fromRGB(235, 62, 84))
+				end
+			end
+		end)
+	end
+
+	function Z100.DB.Delete(nodePath)
+		local res = Z100.DB.RawRequest(Z100.DB.BuildUrl(nodePath), "DELETE")
+		if res.StatusCode >= 400 then
+			local _, errText = parseDbError(res.Body)
+			return false, Z100.DB.FormatError(errText or ("HTTP " .. tostring(res.StatusCode)))
+		end
+		return true, nil
+	end
+
+	function Z100.DB.DeleteAsync(nodePath)
+		task.spawn(function()
+			Z100.DB.RawRequest(Z100.DB.BuildUrl(nodePath), "DELETE")
+		end)
+	end
+
+	function Z100.DB.RunDiagnostics()
+		Z100.Util.RefreshJobId()
+		local _, readErr = Z100.DB.Get(Z100.Nodes.StoreConfig)
+		if readErr then
+			Z100.State.CloudConnected = false
+			Z100.State.LastCloudError = "Read: " .. tostring(readErr)
+			return false, Z100.State.LastCloudError
+		end
+		local okW, writeErr = true, nil
+		if Z100.Backend and Z100.Backend.HeartbeatPresenceSync then
+			okW, writeErr = Z100.Backend.HeartbeatPresenceSync()
+		end
+		if not okW then
+			Z100.State.CloudConnected = false
+			Z100.State.LastCloudError = "Write: " .. tostring(writeErr or "Failed")
+			return false, Z100.State.LastCloudError
+		end
+		Z100.State.CloudConnected = true
+		Z100.State.LastCloudError = ""
+		return true, "Connected (" .. tostring(Z100.State.CloudTransport) .. ")"
+	end
+end
