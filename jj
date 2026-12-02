@@ -1,0 +1,911 @@
+-- ============================================================================
+-- GALAXY WINGS — CELESTIAL NEBULA EDITION (DELTA EXECUTOR + CHARFX MODULE)
+-- ZAYN UI LAB | Isolated, Respawn-Safe, Zero-Leak 3D Character FX
+-- ============================================================================
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
+local CoreGui = game:GetService("CoreGui")
+
+local LocalPlayer = Players.LocalPlayer
+local ENV = (type(getgenv) == "function" and getgenv()) or _G
+
+-- ============================================================================
+-- 1. ISOLATION & RE-EXECUTION CLEANUP (ZERO DUPLICATE CONNECTIONS)
+-- ============================================================================
+local INSTANCE_KEY = "__ZAYN_GALAXY_WINGS_CELESTIAL_NEBULA_V1"
+if type(ENV[INSTANCE_KEY]) == "table" and type(ENV[INSTANCE_KEY].FullDestroy) == "function" then
+	pcall(ENV[INSTANCE_KEY].FullDestroy)
+end
+
+local GalaxyWings = {
+	Id = "galaxy_wings_celestial_nebula",
+	Name = "Galaxy Wings — Celestial Nebula",
+	Tier = "MYTHIC",
+	Active = false,
+	State = "IDLE", -- SUMMON | IDLE | FLOURISH | FLIGHT | DISMISS
+	ManualFlight = false,
+	PreviewToken = 0,
+	Connections = {},
+	CharConnections = {},
+	Rig = nil,
+	Gui = nil,
+}
+
+-- Palette: Deep Space Gradient (Cosmic Purple, Midnight Blue, Cyan, Magenta)
+local PALETTE = {
+	MidnightBlue = Color3.fromRGB(16, 22, 68),
+	CosmicPurple = Color3.fromRGB(110, 42, 215),
+	NebulaMagenta = Color3.fromRGB(220, 58, 185),
+	CelestialCyan = Color3.fromRGB(58, 225, 255),
+	StarWhite = Color3.fromRGB(240, 248, 255),
+}
+
+local function lerpColorCycle(t)
+	local p = t % 4
+	if p < 1 then
+		return PALETTE.MidnightBlue:Lerp(PALETTE.CosmicPurple, p)
+	elseif p < 2 then
+		return PALETTE.CosmicPurple:Lerp(PALETTE.NebulaMagenta, p - 1)
+	elseif p < 3 then
+		return PALETTE.NebulaMagenta:Lerp(PALETTE.CelestialCyan, p - 2)
+	else
+		return PALETTE.CelestialCyan:Lerp(PALETTE.MidnightBlue, p - 3)
+	end
+end
+
+local function trackConn(list, conn)
+	if conn then
+		table.insert(list, conn)
+	end
+	return conn
+end
+
+local function clearConns(list)
+	for _, c in ipairs(list) do
+		pcall(function() c:Disconnect() end)
+	end
+	table.clear(list)
+end
+
+local function getAttachPart(character)
+	if not character then return nil end
+	return character:FindFirstChild("UpperTorso")
+		or character:FindFirstChild("Torso")
+		or character:FindFirstChild("HumanoidRootPart")
+end
+
+local function makePart(props)
+	local p = Instance.new("Part")
+	p.Anchored = false
+	p.CanCollide = false
+	p.CanTouch = false
+	p.CanQuery = false
+	p.Massless = true
+	p.CastShadow = false
+	p.TopSurface = Enum.SurfaceType.Smooth
+	p.BottomSurface = Enum.SurfaceType.Smooth
+	for k, v in pairs(props) do
+		p[k] = v
+	end
+	return p
+end
+
+local function weldParts(part0, part1, c0)
+	local w = Instance.new("Weld")
+	w.Part0 = part0
+	w.Part1 = part1
+	w.C0 = c0 or CFrame.new()
+	w.Parent = part1
+	return w
+end
+
+-- ============================================================================
+-- 2. ENERGY WAVE & COSMIC PORTAL EFFECTS
+-- ============================================================================
+local function spawnEnergyWave(rootPart, colorA, colorB, maxRadius, duration)
+	if not rootPart or not rootPart.Parent then return end
+	local ring = makePart({
+		Name = "NebulaWave",
+		Shape = Enum.PartType.Cylinder,
+		Material = Enum.Material.Neon,
+		Color = colorA or PALETTE.CosmicPurple,
+		Transparency = 0.25,
+		Size = Vector3.new(0.18, 1.2, 1.2),
+		Anchored = true,
+	})
+	ring.CFrame = rootPart.CFrame * CFrame.new(0, 0, 0.9) * CFrame.Angles(0, math.rad(90), 0)
+	ring.Parent = workspace
+
+	local tween = TweenService:Create(
+		ring,
+		TweenInfo.new(duration or 0.75, Enum.EasingStyle.Quart, Enum.EasingDirection.Out),
+		{
+			Size = Vector3.new(0.06, maxRadius or 14, maxRadius or 14),
+			Transparency = 1,
+			Color = colorB or PALETTE.CelestialCyan,
+		}
+	)
+	tween:Play()
+	tween.Completed:Connect(function()
+		pcall(function() ring:Destroy() end)
+	end)
+end
+
+local function spawnCosmicPortal(rootPart, duration)
+	if not rootPart or not rootPart.Parent then return nil end
+	local portal = makePart({
+		Name = "CosmicPortal",
+		Shape = Enum.PartType.Cylinder,
+		Material = Enum.Material.Neon,
+		Color = PALETTE.CosmicPurple,
+		Transparency = 0.15,
+		Size = Vector3.new(0.12, 0.2, 0.2),
+	})
+	portal.Parent = rootPart.Parent
+	local w = weldParts(rootPart, portal, CFrame.new(0, 0.2, 1.15) * CFrame.Angles(0, math.rad(90), 0))
+
+	local light = Instance.new("PointLight")
+	light.Color = PALETTE.CelestialCyan
+	light.Range = 10
+	light.Brightness = 2.5
+	light.Parent = portal
+
+	local burst = Instance.new("ParticleEmitter")
+	burst.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, PALETTE.StarWhite),
+		ColorSequenceKeypoint.new(0.45, PALETTE.CelestialCyan),
+		ColorSequenceKeypoint.new(1, PALETTE.NebulaMagenta),
+	})
+	burst.Size = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.25),
+		NumberSequenceKeypoint.new(1, 0),
+	})
+	burst.Transparency = NumberSequence.new(0, 1)
+	burst.Lifetime = NumberRange.new(0.5, 1.0)
+	burst.Speed = NumberRange.new(2, 6)
+	burst.SpreadAngle = Vector2.new(180, 180)
+	burst.LightEmission = 1
+	burst.Rate = 0
+	burst.Parent = portal
+
+	-- Open portal
+	TweenService:Create(
+		portal,
+		TweenInfo.new(0.45, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
+		{ Size = Vector3.new(0.12, 4.4, 4.4), Color = PALETTE.MidnightBlue }
+	):Play()
+
+	burst:Emit(24)
+
+	if duration then
+		task.delay(duration, function()
+			if portal and portal.Parent then
+				local closeTw = TweenService:Create(
+					portal,
+					TweenInfo.new(0.4, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
+					{ Size = Vector3.new(0.08, 0.1, 0.1), Transparency = 1 }
+				)
+				closeTw:Play()
+				closeTw.Completed:Connect(function()
+					pcall(function() portal:Destroy() end)
+				end)
+			end
+		end)
+	end
+
+	return portal, w, burst
+end
+
+-- ============================================================================
+-- 3. 3D GALAXY WINGS MODEL BUILDER (3-LAYER FEATHER ARCHITECTURE)
+-- ============================================================================
+local function buildWingsRig(character)
+	local attachPart = getAttachPart(character)
+	if not attachPart then return nil end
+
+	local model = Instance.new("Model")
+	model.Name = "Zayn_GalaxyWings_CelestialNebula"
+	model.Parent = character
+
+	-- Central back anchor
+	local hub = makePart({
+		Name = "WingHub",
+		Size = Vector3.new(0.4, 0.4, 0.4),
+		Transparency = 1,
+	})
+	hub.Parent = model
+	weldParts(attachPart, hub, CFrame.new(0, 0.35, 0.62))
+
+	-- Faint rotating galaxy halo behind the wings
+	local haloPivot = makePart({
+		Name = "GalaxyHaloPivot",
+		Size = Vector3.new(0.2, 0.2, 0.2),
+		Transparency = 1,
+	})
+	haloPivot.Parent = model
+	local haloWeld = weldParts(hub, haloPivot, CFrame.new(0, 0.35, 0.55))
+
+	local haloSegments = {}
+	local segCount = 12
+	local haloRadius = 2.6
+	for i = 1, segCount do
+		local ang = (i / segCount) * math.pi * 2
+		local seg = makePart({
+			Name = "HaloArc_" .. i,
+			Material = Enum.Material.Neon,
+			Color = (i % 2 == 0) and PALETTE.CelestialCyan or PALETTE.CosmicPurple,
+			Transparency = 0.55,
+			Size = Vector3.new(0.08, 0.08, 0.85),
+		})
+		seg.Parent = model
+		weldParts(
+			haloPivot,
+			seg,
+			CFrame.Angles(0, 0, ang) * CFrame.new(haloRadius, 0, 0) * CFrame.Angles(math.rad(90), 0, 0)
+		)
+		table.insert(haloSegments, seg)
+	end
+
+	-- Spiral galaxy core glow
+	local coreLight = Instance.new("PointLight")
+	coreLight.Color = PALETTE.CosmicPurple
+	coreLight.Range = 9
+	coreLight.Brightness = 1.4
+	coreLight.Parent = hub
+
+	-- Floating stardust emitter (lightweight)
+	local stardust = Instance.new("ParticleEmitter")
+	stardust.Name = "StardustEmitter"
+	stardust.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, PALETTE.StarWhite),
+		ColorSequenceKeypoint.new(0.5, PALETTE.CelestialCyan),
+		ColorSequenceKeypoint.new(1, PALETTE.NebulaMagenta),
+	})
+	stardust.Size = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.14),
+		NumberSequenceKeypoint.new(0.6, 0.09),
+		NumberSequenceKeypoint.new(1, 0),
+	})
+	stardust.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.1),
+		NumberSequenceKeypoint.new(1, 1),
+	})
+	stardust.Lifetime = NumberRange.new(1.2, 2.2)
+	stardust.Speed = NumberRange.new(0.4, 1.3)
+	stardust.SpreadAngle = Vector2.new(180, 180)
+	stardust.LightEmission = 1
+	stardust.Rate = 10
+	stardust.Parent = hub
+
+	-- Layer configuration: Outer (Large Cosmic), Middle (Medium Nebula), Inner (Small Glowing Star)
+	local LAYER_SPECS = {
+		{
+			name = "Outer",
+			count = 6,
+			lengthBase = 3.8,
+			lengthStep = -0.22,
+			width = 0.42,
+			thick = 0.10,
+			zOffset = 0.16,
+			yBase = 1.25,
+			yStep = -0.34,
+			fanStart = 28,
+			fanStep = -14,
+			sweepBack = 18,
+			mat = Enum.Material.ForceField,
+			edgeMat = Enum.Material.Neon,
+		},
+		{
+			name = "Middle",
+			count = 5,
+			lengthBase = 2.7,
+			lengthStep = -0.18,
+			width = 0.34,
+			thick = 0.09,
+			zOffset = 0.06,
+			yBase = 0.85,
+			yStep = -0.30,
+			fanStart = 22,
+			fanStep = -14,
+			sweepBack = 12,
+			mat = Enum.Material.Glass,
+			edgeMat = Enum.Material.Neon,
+		},
+		{
+			name = "Inner",
+			count = 4,
+			lengthBase = 1.65,
+			lengthStep = -0.15,
+			width = 0.24,
+			thick = 0.08,
+			zOffset = -0.04,
+			yBase = 0.45,
+			yStep = -0.26,
+			fanStart = 16,
+			fanStep = -15,
+			sweepBack = 6,
+			mat = Enum.Material.Neon,
+			edgeMat = Enum.Material.Neon,
+		},
+	}
+
+	local sides = {}
+	local allFeathers = {}
+	local constellationBeams = {}
+	local tipTrails = {}
+
+	for _, sideSign in ipairs({ -1, 1 }) do
+		local sideName = (sideSign == -1) and "Left" or "Right"
+		local pivot = makePart({
+			Name = sideName .. "WingPivot",
+			Size = Vector3.new(0.25, 0.25, 0.25),
+			Transparency = 1,
+		})
+		pivot.Parent = model
+
+		local basePivotC0 = CFrame.new(sideSign * 0.42, 0.25, 0.08)
+		local pivotWeld = weldParts(hub, pivot, basePivotC0)
+
+		local starAttachments = {}
+
+		for layerIdx, spec in ipairs(LAYER_SPECS) do
+			for i = 1, spec.count do
+				local len = math.max(0.9, spec.lengthBase + (i - 1) * spec.lengthStep)
+				local fanDeg = spec.fanStart + (i - 1) * spec.fanStep
+				local yPos = spec.yBase + (i - 1) * spec.yStep
+
+				-- Main feather body
+				local feather = makePart({
+					Name = string.format("%s_%s_F%d", sideName, spec.name, i),
+					Material = spec.mat,
+					Color = (layerIdx == 1) and PALETTE.MidnightBlue
+						or (layerIdx == 2 and PALETTE.CosmicPurple or PALETTE.CelestialCyan),
+					Transparency = (layerIdx == 1) and 0.18 or (layerIdx == 2 and 0.22 or 0.12),
+					Size = Vector3.new(len, spec.width, spec.thick),
+				})
+				feather.Parent = model
+
+				local mesh = Instance.new("SpecialMesh")
+				mesh.MeshType = Enum.MeshType.Sphere
+				mesh.Scale = Vector3.new(1.08, 0.92, 0.55)
+				mesh.Parent = feather
+
+				-- Subtle emissive edge glow strip along feather spine
+				local edgeGlow = makePart({
+					Name = "EdgeGlow",
+					Material = spec.edgeMat,
+					Color = (i % 2 == 0) and PALETTE.CelestialCyan or PALETTE.NebulaMagenta,
+					Transparency = 0.28,
+					Size = Vector3.new(len * 0.96, spec.width * 0.28, spec.thick * 0.55),
+				})
+				edgeGlow.Parent = model
+				weldParts(feather, edgeGlow, CFrame.new(0, spec.width * 0.22, 0))
+
+				-- Elegant curved tip piece
+				local tip = makePart({
+					Name = "CurvedTip",
+					Material = Enum.Material.Neon,
+					Color = PALETTE.CelestialCyan,
+					Transparency = 0.2,
+					Size = Vector3.new(len * 0.32, spec.width * 0.48, spec.thick * 0.65),
+				})
+				tip.Parent = model
+				local tipMesh = Instance.new("SpecialMesh")
+				tipMesh.MeshType = Enum.MeshType.Sphere
+				tipMesh.Parent = tip
+				weldParts(
+					feather,
+					tip,
+					CFrame.new(sideSign * (len * 0.48), 0.08, -0.06)
+						* CFrame.Angles(0, sideSign * math.rad(-14), sideSign * math.rad(16))
+				)
+
+				-- Base CFrame relative to wing pivot
+				local baseC0 = CFrame.new(sideSign * 0.18, yPos, spec.zOffset)
+					* CFrame.Angles(0, sideSign * math.rad(-spec.sweepBack), sideSign * math.rad(fanDeg))
+					* CFrame.new(sideSign * (len * 0.5), 0, 0)
+
+				local fWeld = weldParts(pivot, feather, baseC0)
+
+				-- Star node for constellation markings (Outer & Middle layers)
+				if layerIdx <= 2 and i <= 4 then
+					local starAtt = Instance.new("Attachment")
+					starAtt.Position = Vector3.new(sideSign * (len * 0.22), 0, -0.08)
+					starAtt.Parent = feather
+					table.insert(starAttachments, starAtt)
+				end
+
+				-- Flight stardust trails on top 2 outer wing tips
+				if layerIdx == 1 and i <= 2 then
+					local t0 = Instance.new("Attachment")
+					t0.Position = Vector3.new(sideSign * (len * 0.46), 0.12, 0)
+					t0.Parent = feather
+					local t1 = Instance.new("Attachment")
+					t1.Position = Vector3.new(sideSign * (len * 0.46), -0.12, 0)
+					t1.Parent = feather
+
+					local trail = Instance.new("Trail")
+					trail.Attachment0 = t0
+					trail.Attachment1 = t1
+					trail.Lifetime = 0.55
+					trail.LightEmission = 1
+					trail.Enabled = false
+					trail.Color = ColorSequence.new({
+						ColorSequenceKeypoint.new(0, PALETTE.StarWhite),
+						ColorSequenceKeypoint.new(0.4, PALETTE.CelestialCyan),
+						ColorSequenceKeypoint.new(1, PALETTE.NebulaMagenta),
+					})
+					trail.Transparency = NumberSequence.new({
+						NumberSequenceKeypoint.new(0, 0.15),
+						NumberSequenceKeypoint.new(1, 1),
+					})
+					trail.Parent = feather
+					table.insert(tipTrails, trail)
+				end
+
+				table.insert(allFeathers, {
+					side = sideSign,
+					layer = layerIdx,
+					index = i,
+					part = feather,
+					edge = edgeGlow,
+					tip = tip,
+					weld = fWeld,
+					baseC0 = baseC0,
+					baseTrans = feather.Transparency,
+					baseSize = feather.Size,
+					edgeBaseSize = edgeGlow.Size,
+					tipBaseSize = tip.Size,
+				})
+			end
+		end
+
+		-- Constellation lines connecting star attachments on each wing
+		for idx = 1, #starAttachments - 1 do
+			local beam = Instance.new("Beam")
+			beam.Attachment0 = starAttachments[idx]
+			beam.Attachment1 = starAttachments[idx + 1]
+			beam.Width0 = 0.045
+			beam.Width1 = 0.045
+			beam.LightEmission = 1
+			beam.FaceCamera = true
+			beam.Color = ColorSequence.new(PALETTE.StarWhite, PALETTE.CelestialCyan)
+			beam.Transparency = NumberSequence.new(0.55)
+			beam.Parent = pivot
+			table.insert(constellationBeams, beam)
+		end
+
+		sides[sideName] = {
+			sign = sideSign,
+			pivot = pivot,
+			weld = pivotWeld,
+			baseC0 = basePivotC0,
+		}
+	end
+
+	return {
+		Model = model,
+		AttachPart = attachPart,
+		Hub = hub,
+		HaloWeld = haloWeld,
+		HaloSegments = haloSegments,
+		CoreLight = coreLight,
+		Stardust = stardust,
+		Sides = sides,
+		Feathers = allFeathers,
+		ConstellationBeams = constellationBeams,
+		TipTrails = tipTrails,
+		SummonProgress = 0,
+		FlourishUntil = 0,
+		LastPulseTime = os.clock(),
+		LastFlapWave = 0,
+		WasFlying = false,
+	}
+end
+
+-- ============================================================================
+-- 4. ANIMATION LIFECYCLE (SUMMON, IDLE, FLOURISH, FLIGHT, DISMISS)
+-- ============================================================================
+local function setConstellationBrightness(rig, transparencyVal, widthVal)
+	for _, beam in ipairs(rig.ConstellationBeams) do
+		beam.Transparency = NumberSequence.new(transparencyVal)
+		beam.Width0 = widthVal
+		beam.Width1 = widthVal
+	end
+end
+
+function GalaxyWings.StopRigImmediate()
+	clearConns(GalaxyWings.CharConnections)
+	if GalaxyWings.Rig and GalaxyWings.Rig.Model then
+		pcall(function() GalaxyWings.Rig.Model:Destroy() end)
+	end
+	GalaxyWings.Rig = nil
+	GalaxyWings.Active = false
+	GalaxyWings.State = "IDLE"
+end
+
+function GalaxyWings.TriggerFlourish()
+	local rig = GalaxyWings.Rig
+	if not rig or not GalaxyWings.Active or GalaxyWings.State == "DISMISS" then return end
+	GalaxyWings.State = "FLOURISH"
+	rig.FlourishUntil = os.clock() + 1.85
+	setConstellationBrightness(rig, 0.05, 0.09)
+	rig.CoreLight.Brightness = 3.6
+	rig.Stardust:Emit(18)
+	spawnEnergyWave(rig.AttachPart, PALETTE.NebulaMagenta, PALETTE.CelestialCyan, 15, 0.85)
+end
+
+function GalaxyWings.Dismiss()
+	local rig = GalaxyWings.Rig
+	if not rig or not GalaxyWings.Active or GalaxyWings.State == "DISMISS" then return end
+	GalaxyWings.State = "DISMISS"
+	GalaxyWings.PreviewToken += 1
+
+	local portal = spawnCosmicPortal(rig.AttachPart, 1.45)
+	rig.Stardust.Rate = 28
+	rig.Stardust:Emit(30)
+
+	local tStart = os.clock()
+	local duration = 1.5
+
+	local dismissConn
+	dismissConn = RunService.Heartbeat:Connect(function()
+		if not rig.Model or not rig.Model.Parent then
+			if dismissConn then dismissConn:Disconnect() end
+			return
+		end
+
+		local alpha = math.clamp((os.clock() - tStart) / duration, 0, 1)
+		local foldAngle = math.rad(68 * alpha)
+
+		for _, side in pairs(rig.Sides) do
+			side.weld.C0 = side.baseC0
+				* CFrame.new(-side.sign * (0.35 * alpha), -0.15 * alpha, 0.65 * alpha)
+				* CFrame.Angles(0, side.sign * foldAngle, side.sign * math.rad(-18 * alpha))
+		end
+
+		-- Transform feathers into shrinking glowing stars spiraling inward
+		for _, f in ipairs(rig.Feathers) do
+			local scale = math.max(0.05, 1 - alpha)
+			f.part.Size = f.baseSize * scale
+			f.edge.Size = f.edgeBaseSize * scale
+			f.tip.Size = f.tipBaseSize * scale
+			f.part.Material = Enum.Material.Neon
+			f.part.Color = PALETTE.StarWhite:Lerp(PALETTE.CelestialCyan, alpha)
+			f.part.Transparency = math.clamp(f.baseTrans + alpha * 0.85, 0, 1)
+			f.edge.Transparency = math.clamp(0.28 + alpha * 0.72, 0, 1)
+			f.tip.Transparency = math.clamp(0.2 + alpha * 0.8, 0, 1)
+		end
+
+		if alpha >= 1 then
+			if dismissConn then dismissConn:Disconnect() end
+			if portal and portal.Parent then
+				pcall(function() portal:Destroy() end)
+			end
+			GalaxyWings.StopRigImmediate()
+		end
+	end)
+	trackConn(GalaxyWings.CharConnections, dismissConn)
+end
+
+function GalaxyWings.Equip(character, isPreview)
+	character = character or LocalPlayer.Character
+	if not character then return end
+
+	GalaxyWings.StopRigImmediate()
+
+	local rig = buildWingsRig(character)
+	if not rig then return end
+	GalaxyWings.Rig = rig
+	GalaxyWings.Active = true
+	GalaxyWings.State = "SUMMON"
+
+	local humanoid = character:FindFirstChildOfClass("Humanoid")
+
+	-- Start feathers hidden for progressive summon reveal
+	for _, f in ipairs(rig.Feathers) do
+		f.part.Transparency = 1
+		f.edge.Transparency = 1
+		f.tip.Transparency = 1
+	end
+
+	-- Summon cosmic portal + burst (~2.0s)
+	spawnCosmicPortal(rig.AttachPart, 1.85)
+	task.delay(0.35, function()
+		if GalaxyWings.Rig == rig and rig.AttachPart and rig.AttachPart.Parent then
+			spawnEnergyWave(rig.AttachPart, PALETTE.CosmicPurple, PALETTE.CelestialCyan, 13, 0.8)
+			rig.Stardust:Emit(22)
+		end
+	end)
+
+	local summonStart = os.clock()
+	local summonDuration = 2.0
+
+	-- Lightweight single Heartbeat lifecycle loop
+	local hbConn = RunService.Heartbeat:Connect(function(dt)
+		if not GalaxyWings.Active or GalaxyWings.Rig ~= rig then return end
+		if not rig.Model or not rig.Model.Parent or not rig.AttachPart or not rig.AttachPart.Parent then
+			GalaxyWings.StopRigImmediate()
+			return
+		end
+		if GalaxyWings.State == "DISMISS" then return end
+
+		local now = os.clock()
+		local elapsed = now - summonStart
+
+		-- 1. Rotate faint galaxy halo behind wings
+		rig.HaloWeld.C0 = CFrame.new(0, 0.35, 0.55) * CFrame.Angles(0, 0, now * 0.45)
+
+		-- 2. Detect Flight state (manual toggle or airborne Humanoid state)
+		local isAirborne = false
+		if humanoid then
+			local st = humanoid:GetState()
+			isAirborne = (st == Enum.HumanoidStateType.Freefall)
+				or (st == Enum.HumanoidStateType.Jumping)
+				or (st == Enum.HumanoidStateType.Flying)
+		end
+		local isFlying = GalaxyWings.ManualFlight or isAirborne
+
+		if GalaxyWings.State == "SUMMON" then
+			local a = math.clamp(elapsed / summonDuration, 0, 1)
+			local ease = 1 - math.pow(1 - a, 3)
+
+			for _, side in pairs(rig.Sides) do
+				local unfoldYaw = math.rad(65 * (1 - ease))
+				side.weld.C0 = side.baseC0
+					* CFrame.new(-side.sign * (0.3 * (1 - ease)), 0, 0.5 * (1 - ease))
+					* CFrame.Angles(0, side.sign * unfoldYaw, 0)
+			end
+
+			-- Progressive feather illumination
+			for idx, f in ipairs(rig.Feathers) do
+				local threshold = (idx / #rig.Feathers) * 0.7
+				local fa = math.clamp((a - threshold) / 0.3, 0, 1)
+				f.part.Transparency = 1 - (1 - f.baseTrans) * fa
+				f.edge.Transparency = 1 - 0.72 * fa
+				f.tip.Transparency = 1 - 0.80 * fa
+			end
+
+			if a >= 1 then
+				GalaxyWings.State = "IDLE"
+			end
+		else
+			-- Transition between Flourish, Flight, and Idle
+			if GalaxyWings.State == "FLOURISH" then
+				if now >= rig.FlourishUntil then
+					GalaxyWings.State = isFlying and "FLIGHT" or "IDLE"
+					setConstellationBrightness(rig, 0.55, 0.045)
+					rig.CoreLight.Brightness = 1.4
+				end
+			else
+				GalaxyWings.State = isFlying and "FLIGHT" or "IDLE"
+			end
+
+			-- Landing particle burst when flight ends
+			if rig.WasFlying and not isFlying then
+				rig.Stardust:Emit(20)
+				spawnEnergyWave(rig.AttachPart, PALETTE.CelestialCyan, PALETTE.CosmicPurple, 10, 0.55)
+			end
+			rig.WasFlying = isFlying
+
+			-- Toggle wing-tip trails during Flight
+			for _, tr in ipairs(rig.TipTrails) do
+				tr.Enabled = (GalaxyWings.State == "FLIGHT")
+			end
+
+			-- Wing spread & flap math
+			local flapYaw = 0
+			local spreadZ = 0
+			local featherWaveAmp = 0.04
+
+			if GalaxyWings.State == "FLOURISH" then
+				flapYaw = math.rad(-26)
+				spreadZ = math.rad(14)
+				featherWaveAmp = 0.08
+			elseif GalaxyWings.State == "FLIGHT" then
+				local flapWave = math.sin(now * 6.8)
+				flapYaw = math.rad(28 * flapWave - 14)
+				spreadZ = math.rad(10)
+				featherWaveAmp = 0.09
+				-- Subtle energy wave on each downstroke
+				if flapWave > 0.94 and (now - rig.LastFlapWave) > 0.75 then
+					rig.LastFlapWave = now
+					spawnEnergyWave(rig.AttachPart, PALETTE.CosmicPurple, PALETTE.NebulaMagenta, 9, 0.45)
+				end
+			else
+				-- Smooth lightweight Idle breathing
+				flapYaw = math.rad(8.5 * math.sin(now * 1.8))
+				spreadZ = math.rad(2.5 * math.cos(now * 1.4))
+				featherWaveAmp = 0.035
+
+				-- Soft galaxy pulse every ~9 seconds
+				if (now - rig.LastPulseTime) >= 9.0 then
+					rig.LastPulseTime = now
+					rig.Stardust:Emit(10)
+					spawnEnergyWave(rig.AttachPart, PALETTE.MidnightBlue, PALETTE.CelestialCyan, 11, 0.9)
+				end
+			end
+
+			for _, side in pairs(rig.Sides) do
+				side.weld.C0 = side.baseC0
+					* CFrame.Angles(0, side.sign * flapYaw, side.sign * spreadZ)
+			end
+
+			-- Smooth animated nebula gradient + subtle per-feather wave
+			local colorShift = now * 0.42
+			local brighten = (GalaxyWings.State == "FLOURISH") and 0.35 or 0
+			for _, f in ipairs(rig.Feathers) do
+				local c = lerpColorCycle(colorShift + f.layer * 0.65 + f.index * 0.14)
+				if brighten > 0 then
+					c = c:Lerp(PALETTE.StarWhite, brighten)
+				end
+				f.part.Color = c
+				f.edge.Color = lerpColorCycle(colorShift + 1.8 + f.index * 0.2)
+				f.tip.Color = lerpColorCycle(colorShift + 2.5)
+
+				local wAngle = math.sin(now * 2.4 + f.index * 0.6 + f.layer) * featherWaveAmp
+				f.weld.C0 = f.baseC0 * CFrame.Angles(0, 0, f.side * wAngle)
+			end
+
+			for idx, seg in ipairs(rig.HaloSegments) do
+				seg.Color = lerpColorCycle(colorShift + idx * 0.25)
+			end
+		end
+	end)
+	trackConn(GalaxyWings.CharConnections, hbConn)
+
+	-- 30-second local preview support
+	if isPreview then
+		GalaxyWings.PreviewToken += 1
+		local myToken = GalaxyWings.PreviewToken
+		task.delay(30, function()
+			if GalaxyWings.PreviewToken == myToken and GalaxyWings.Active then
+				GalaxyWings.Dismiss()
+			end
+		end)
+	end
+end
+
+-- ============================================================================
+-- 5. CHARFX CATALOG REGISTRATION (PLUGS INTO EXISTING ZAYN CHARFX SYSTEM)
+-- ============================================================================
+ENV.ZAYN_CHAR_FX_CATALOG = ENV.ZAYN_CHAR_FX_CATALOG or {}
+ENV.ZAYN_CHAR_FX_CATALOG[GalaxyWings.Id] = {
+	id = GalaxyWings.Id,
+	name = GalaxyWings.Name,
+	tier = GalaxyWings.Tier,
+	equip = function(char) GalaxyWings.Equip(char, false) end,
+	preview = function(char) GalaxyWings.Equip(char, true) end,
+	flourish = function() GalaxyWings.TriggerFlourish() end,
+	unequip = function() GalaxyWings.Dismiss() end,
+	destroy = function() GalaxyWings.StopRigImmediate() end,
+}
+
+-- ============================================================================
+-- 6. RESPAWN HANDLING
+-- ============================================================================
+trackConn(GalaxyWings.Connections, LocalPlayer.CharacterAdded:Connect(function(newChar)
+	local wasActive = GalaxyWings.Active
+	GalaxyWings.StopRigImmediate()
+	if wasActive then
+		task.wait(0.8)
+		GalaxyWings.Equip(newChar, false)
+	end
+end))
+
+-- ============================================================================
+-- 7. DELTA EXECUTOR FLOATING CONTROL PANEL (DARK OBSIDIAN GLASS)
+-- ============================================================================
+local function buildControlGui()
+	local gui = Instance.new("ScreenGui")
+	gui.Name = "ZaynGalaxyWingsPanel_" .. tostring(math.random(1000, 9999))
+	gui.ResetOnSpawn = false
+	gui.DisplayOrder = 999990
+
+	local parentOk = false
+	if type(gethui) == "function" then
+		local ok, h = pcall(gethui)
+		if ok and h then
+			gui.Parent = h
+			parentOk = true
+		end
+	end
+	if not parentOk then
+		local ok = pcall(function() gui.Parent = CoreGui end)
+		if not ok then
+			gui.Parent = LocalPlayer:WaitForChild("PlayerGui")
+		end
+	end
+
+	local frame = Instance.new("Frame")
+	frame.Size = UDim2.new(0, 224, 0, 218)
+	frame.Position = UDim2.new(1, -244, 0.5, -109)
+	frame.BackgroundColor3 = Color3.fromRGB(14, 16, 26)
+	frame.BackgroundTransparency = 0.12
+	frame.BorderSizePixel = 0
+	frame.Active = true
+	frame.Draggable = true
+	frame.Parent = gui
+
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, 12)
+	corner.Parent = frame
+
+	local stroke = Instance.new("UIStroke")
+	stroke.Color = PALETTE.CelestialCyan
+	stroke.Transparency = 0.45
+	stroke.Thickness = 1.2
+	stroke.Parent = frame
+
+	local title = Instance.new("TextLabel")
+	title.Size = UDim2.new(1, -16, 0, 28)
+	title.Position = UDim2.new(0, 10, 0, 6)
+	title.BackgroundTransparency = 1
+	title.Text = "GALAXY WINGS • NEBULA"
+	title.TextColor3 = PALETTE.StarWhite
+	title.Font = Enum.Font.GothamBold
+	title.TextSize = 12
+	title.TextXAlignment = Enum.TextXAlignment.Left
+	title.Parent = frame
+
+	local function addBtn(text, yPos, color, callback)
+		local b = Instance.new("TextButton")
+		b.Size = UDim2.new(1, -20, 0, 28)
+		b.Position = UDim2.new(0, 10, 0, yPos)
+		b.BackgroundColor3 = color
+		b.Text = text
+		b.TextColor3 = Color3.new(1, 1, 1)
+		b.Font = Enum.Font.GothamSemibold
+		b.TextSize = 11
+		b.BorderSizePixel = 0
+		b.Parent = frame
+		local c = Instance.new("UICorner")
+		c.CornerRadius = UDim.new(0, 8)
+		c.Parent = b
+		b.MouseButton1Click:Connect(callback)
+		return b
+	end
+
+	addBtn("EQUIP / SUMMON (2s)", 38, Color3.fromRGB(92, 42, 205), function()
+		GalaxyWings.Equip(LocalPlayer.Character, false)
+	end)
+
+	addBtn("FLOURISH", 72, Color3.fromRGB(190, 48, 165), function()
+		GalaxyWings.TriggerFlourish()
+	end)
+
+	local flightBtn
+	flightBtn = addBtn("FLIGHT MODE: AUTO", 106, Color3.fromRGB(28, 120, 195), function()
+		GalaxyWings.ManualFlight = not GalaxyWings.ManualFlight
+		flightBtn.Text = GalaxyWings.ManualFlight and "FLIGHT MODE: ON" or "FLIGHT MODE: AUTO"
+	end)
+
+	addBtn("30s LOCAL PREVIEW", 140, Color3.fromRGB(45, 72, 145), function()
+		GalaxyWings.Equip(LocalPlayer.Character, true)
+	end)
+
+	addBtn("DISMISS / UNEQUIP", 174, Color3.fromRGB(165, 38, 62), function()
+		GalaxyWings.Dismiss()
+	end)
+
+	GalaxyWings.Gui = gui
+end
+
+GalaxyWings.FullDestroy = function()
+	GalaxyWings.StopRigImmediate()
+	clearConns(GalaxyWings.Connections)
+	if GalaxyWings.Gui then
+		pcall(function() GalaxyWings.Gui:Destroy() end)
+		GalaxyWings.Gui = nil
+	end
+end
+
+ENV[INSTANCE_KEY] = GalaxyWings
+
+-- Launch panel & auto-summon on execute
+buildControlGui()
+if LocalPlayer.Character then
+	GalaxyWings.Equip(LocalPlayer.Character, false)
+end
