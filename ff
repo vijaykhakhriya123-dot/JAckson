@@ -1,0 +1,1985 @@
+-- ============================================================================
+-- FROSTBORN AURELION — DIVINE WINTER WINGS (COMPACT SCALE EDITION)
+-- ID: frostborn_aurelion_wings | Category: WingsFX | Rarity: MYTHICAL CELESTIAL
+-- ============================================================================
+
+-- ⚙️ SIZE CONTROL: 0.60 = Compact (Default) | 0.50 = Aur Chhota | 0.75 = Medium
+local WING_SIZE_MULTIPLIER = 0.60
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
+local CoreGui = game:GetService("CoreGui")
+
+local LocalPlayer = Players.LocalPlayer
+if not LocalPlayer then
+	Players:GetPropertyChangedSignal("LocalPlayer"):Wait()
+	LocalPlayer = Players.LocalPlayer
+end
+
+local GLOBAL_KEY = "_ZaynCharFX_FrostbornAurelionWings"
+if _G[GLOBAL_KEY] and typeof(_G[GLOBAL_KEY].DestroyAll) == "function" then
+	pcall(_G[GLOBAL_KEY].DestroyAll)
+end
+
+-- ----------------------------------------------------------------------------
+-- 1. FX IDENTITY & CATALOG METADATA
+-- ----------------------------------------------------------------------------
+local FX_ENTRY = {
+	Id = "frostborn_aurelion_wings",
+	Name = "Frostborn Aurelion — Divine Winter Wings",
+	Category = "WingsFX",
+	Rarity = "MYTHICAL CELESTIAL",
+	Price = 1500,
+	PreviewDuration = 30,
+	Description = "Articulated celestial glacier wings featuring layered crystalline feathers, frozen aurora energy, animated ice veins, snowstorm particles, Frost Nova special, and Absolute Zero ultimate.",
+}
+
+-- ----------------------------------------------------------------------------
+-- 2. COLOR PALETTE & MATERIAL SYSTEM
+-- ----------------------------------------------------------------------------
+local PALETTE = {
+	GlacierWhite = Color3.fromRGB(238, 250, 255),
+	CrystalBlue = Color3.fromRGB(119, 214, 255),
+	FrozenCyan = Color3.fromRGB(52, 194, 255),
+	DeepGlacier = Color3.fromRGB(28, 91, 150),
+	AuroraBlue = Color3.fromRGB(100, 160, 255),
+	IceSilver = Color3.fromRGB(190, 220, 240),
+	FrostGlow = Color3.fromRGB(210, 250, 255),
+	DeepIce = Color3.fromRGB(16, 48, 84),
+}
+
+-- ----------------------------------------------------------------------------
+-- 3. GEOMETRY, WELD & SAFE ACCESS HELPERS
+-- ----------------------------------------------------------------------------
+local function getCharacterAnchor(character)
+	if not character then
+		return nil
+	end
+	return character:FindFirstChild("HumanoidRootPart")
+		or character:FindFirstChild("UpperTorso")
+		or character:FindFirstChild("Torso")
+end
+
+local function getSafeGuiParent()
+	local ok, core = pcall(function()
+		return CoreGui
+	end)
+	if ok and core then
+		local canParent = pcall(function()
+			local probe = Instance.new("Folder")
+			probe.Parent = core
+			probe:Destroy()
+		end)
+		if canParent then
+			return core
+		end
+	end
+	return LocalPlayer:WaitForChild("PlayerGui")
+end
+
+local function makePart(parent, name, size, color, material, transparency, shape, reflectance)
+	local p = Instance.new("Part")
+	p.Name = name
+	p.Shape = shape or Enum.PartType.Block
+	p.Size = size
+	p.Color = color
+	p.Material = material or Enum.Material.SmoothPlastic
+	p.Transparency = transparency or 0
+	p.Reflectance = reflectance or 0
+	p.Anchored = false
+	p.CanCollide = false
+	p.CanTouch = false
+	p.CanQuery = false
+	p.Massless = true
+	p.CastShadow = false
+	p.TopSurface = Enum.SurfaceType.Smooth
+	p.BottomSurface = Enum.SurfaceType.Smooth
+	p.Parent = parent
+	return p
+end
+
+local function makeWedge(parent, name, size, color, material, transparency, reflectance)
+	local w = Instance.new("WedgePart")
+	w.Name = name
+	w.Size = size
+	w.Color = color
+	w.Material = material or Enum.Material.Glass
+	w.Transparency = transparency or 0.2
+	w.Reflectance = reflectance or 0.25
+	w.Anchored = false
+	w.CanCollide = false
+	w.CanTouch = false
+	w.CanQuery = false
+	w.Massless = true
+	w.CastShadow = false
+	w.Parent = parent
+	return w
+end
+
+local function addMesh(part, meshType, scale)
+	local m = Instance.new("SpecialMesh")
+	m.MeshType = meshType
+	m.Scale = scale or Vector3.one
+	m.Parent = part
+	return m
+end
+
+local function weldPart(part0, part1, c0)
+	local w = Instance.new("Weld")
+	w.Part0 = part0
+	w.Part1 = part1
+	w.C0 = c0 or CFrame.identity
+	w.Parent = part1
+	return w
+end
+
+-- ----------------------------------------------------------------------------
+-- 4. FROSTBORN AURELION WING CONTROLLER CLASS
+-- ----------------------------------------------------------------------------
+local FrostbornWingsFX = {}
+FrostbornWingsFX.__index = FrostbornWingsFX
+
+function FrostbornWingsFX.new(character, options)
+	options = options or {}
+	local self = setmetatable({}, FrostbornWingsFX)
+
+	self.Character = character
+	self.IsPreview = options.IsPreview == true
+	self.PreviewSeconds = options.PreviewSeconds or FX_ENTRY.PreviewDuration
+	self.Destroyed = false
+
+	self.State = "Summon"
+	self.StateToken = 0
+	self.StateTime = 0
+	self.GlobalTime = 0
+	self.NextIdleAdjust = math.random(5, 8)
+	self.IdleAdjustAlpha = 0
+	self.LandingBeatAlpha = 0
+	self.FoldBlend = 0
+	self.AirborneState = "Ground"
+	self.MoveTilt = 0
+
+	self.Connections = {}
+	self.ActiveTweens = {}
+	self.Emitters = {}
+	self.Trails = {}
+	self.Beams = {}
+	self.TempSummonObjects = {}
+	self.TempAbilityObjects = {}
+	self.TempUltimateObjects = {}
+
+	self.AllParts = {}
+	self.PrimaryFeathers = {}
+	self.SecondaryFeathers = {}
+	self.OuterBlades = {}
+	self.LowerFeathers = {}
+	self.FrameParts = {}
+	self.CoreRings = {}
+	self.CoreShards = {}
+	self.CoreFragments = {}
+	self.WingTipTrails = {}
+	self.OuterBladeTrails = {}
+
+	local anchorPart = getCharacterAnchor(character)
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	if not anchorPart or not humanoid then
+		self.Destroyed = true
+		return self
+	end
+	self.PlayerAnchor = anchorPart
+	self.Humanoid = humanoid
+
+	local charHeight = 5.0
+	local okBox, _, sizeBox = pcall(function()
+		return character:GetBoundingBox()
+	end)
+	if okBox and sizeBox and sizeBox.Y > 2.5 and sizeBox.Y < 14 then
+		charHeight = sizeBox.Y
+	end
+	self.BaseScale = math.clamp(charHeight / 5.0, 0.85, 1.35)
+	self.Scale = self.BaseScale * WING_SIZE_MULTIPLIER
+
+	local model = Instance.new("Model")
+	model.Name = "FrostbornWings"
+	model.Parent = workspace
+	self.Model = model
+
+	local startCF = anchorPart.CFrame * CFrame.new(0, 1.2 * self.BaseScale, 1.15 * self.BaseScale)
+	local wingRoot = makePart(model, "WingRoot", Vector3.new(0.3, 0.3, 0.3), PALETTE.DeepIce, Enum.Material.SmoothPlastic, 1)
+	wingRoot.Anchored = true
+	wingRoot.CFrame = startCF
+	self.WingRoot = wingRoot
+	self.CurrentCF = startCF
+
+	self:_buildCentralFrostCore()
+	self:_buildWing("LeftWing", -1)
+	self:_buildWing("RightWing", 1)
+	self:_buildAuroraAndSnowSystems()
+	self:_bindEventsAndLoop()
+
+	self:PlaySummon()
+
+	if self.IsPreview then
+		local previewToken = self.StateToken
+		task.delay(self.PreviewSeconds, function()
+			if not self.Destroyed and self.State ~= "Dismiss" then
+				self:PlayDismiss(function()
+					self:Destroy()
+				end)
+			end
+		end)
+		self._previewToken = previewToken
+	end
+
+	return self
+end
+
+function FrostbornWingsFX:_trackTween(tw)
+	if tw then
+		table.insert(self.ActiveTweens, tw)
+		tw:Play()
+	end
+	return tw
+end
+
+function FrostbornWingsFX:_regPart(part, group, side, orderFrac, weldObj, baseC0, flyOffset)
+	local rec = {
+		Part = part,
+		BaseTrans = part.Transparency,
+		BaseColor = part.Color,
+		BaseMat = part.Material,
+		Group = group,
+		Side = side or 0,
+		OrderFrac = orderFrac or 0,
+		Weld = weldObj,
+		BaseC0 = baseC0,
+		FlyOffset = flyOffset or Vector3.new((side or 0) * 1.4, 0.9, 1.1),
+		Flashed = false,
+	}
+	table.insert(self.AllParts, rec)
+	return rec
+end
+
+-- ----------------------------------------------------------------------------
+-- 4A. CENTRAL BACK CRYSTAL CORE
+-- ----------------------------------------------------------------------------
+function FrostbornWingsFX:_buildCentralFrostCore()
+	local sc = self.Scale
+	local coreFolder = Instance.new("Folder")
+	coreFolder.Name = "CentralFrostCore"
+	coreFolder.Parent = self.Model
+	self.CoreFolder = coreFolder
+
+	local corePivot = makePart(coreFolder, "FrostCorePivot", Vector3.new(0.2, 0.2, 0.2), PALETTE.FrozenCyan, Enum.Material.SmoothPlastic, 1)
+	self.CoreBaseC0 = CFrame.new(0, 0.25 * sc, 0.12 * sc)
+	self.CorePivotWeld = weldPart(self.WingRoot, corePivot, self.CoreBaseC0)
+	self.CorePivot = corePivot
+
+	local diamondHub = makePart(coreFolder, "CentralDiamondHub", Vector3.new(0.15, 0.15, 0.15), PALETTE.CrystalBlue, Enum.Material.SmoothPlastic, 1)
+	self.DiamondSpinWeld = weldPart(corePivot, diamondHub, CFrame.identity)
+	self.DiamondHub = diamondHub
+
+	local upperCrystal = makeWedge(coreFolder, "OuterDiamondUpper", Vector3.new(0.95 * sc, 1.15 * sc, 0.95 * sc), PALETTE.CrystalBlue, Enum.Material.Glass, 0.26, 0.42)
+	local wUp = weldPart(diamondHub, upperCrystal, CFrame.new(0, 0.56 * sc, 0))
+	self:_regPart(upperCrystal, "Core", 0, 0, wUp, wUp.C0)
+
+	local lowerCrystal = makeWedge(coreFolder, "OuterDiamondLower", Vector3.new(0.95 * sc, 1.15 * sc, 0.95 * sc), PALETTE.DeepGlacier, Enum.Material.Glass, 0.26, 0.42)
+	local wLo = weldPart(diamondHub, lowerCrystal, CFrame.new(0, -0.56 * sc, 0) * CFrame.Angles(math.rad(180), math.rad(180), 0))
+	self:_regPart(lowerCrystal, "Core", 0, 0, wLo, wLo.C0)
+
+	local innerCrystal = makePart(coreFolder, "InnerWhiteCrystal", Vector3.new(0.55 * sc, 1.25 * sc, 0.55 * sc), PALETTE.GlacierWhite, Enum.Material.Neon, 0.06)
+	addMesh(innerCrystal, Enum.MeshType.Sphere, Vector3.new(1, 1, 1))
+	local wIn = weldPart(diamondHub, innerCrystal, CFrame.identity)
+	self:_regPart(innerCrystal, "Core", 0, 0, wIn, wIn.C0)
+	self.InnerCoreCrystal = innerCrystal
+
+	local centralPoint = makePart(coreFolder, "CentralCyanPoint", Vector3.new(0.36 * sc, 0.36 * sc, 0.36 * sc), PALETTE.FrozenCyan, Enum.Material.Neon, 0.02, Enum.PartType.Ball)
+	local wPt = weldPart(diamondHub, centralPoint, CFrame.identity)
+	self:_regPart(centralPoint, "Core", 0, 0, wPt, wPt.C0)
+	self.CentralCyanPoint = centralPoint
+
+	local collar = makePart(coreFolder, "SilverCoreConnector", Vector3.new(1.35 * sc, 0.22 * sc, 0.48 * sc), PALETTE.IceSilver, Enum.Material.Metal, 0.05)
+	local wCol = weldPart(corePivot, collar, CFrame.new(0, 0, -0.15 * sc))
+	self:_regPart(collar, "Core", 0, 0.05, wCol, wCol.C0)
+
+	for i = 1, 4 do
+		local ang = ((i - 1) / 4) * math.pi * 2 + math.rad(45)
+		local fx = math.cos(ang) * 1.15 * sc
+		local fy = math.sin(ang) * 1.35 * sc
+		local frag = makeWedge(coreFolder, "CoreFragment_" .. i, Vector3.new(0.28 * sc, 0.72 * sc, 0.28 * sc), PALETTE.IceSilver, Enum.Material.Ice, 0.16, 0.3)
+		local c0 = CFrame.new(fx, fy, 0.05 * sc) * CFrame.Angles(0, 0, ang - math.rad(90))
+		local wf = weldPart(corePivot, frag, c0)
+		self:_regPart(frag, "Core", 0, 0.1, wf, c0)
+		table.insert(self.CoreFragments, { Weld = wf, BaseC0 = c0, Part = frag, Index = i })
+	end
+
+	local ringSpecs = {
+		{ Name = "CoreEnergyRing_1", Radius = 1.65 * sc, Segs = 12, Color = PALETTE.FrozenCyan, Mat = Enum.Material.Neon, Trans = 0.22, Speed = 1.05, Tilt = CFrame.Angles(math.rad(10), 0, 0), Group = "CoreRing" },
+		{ Name = "CoreEnergyRing_2", Radius = 2.25 * sc, Segs = 14, Color = PALETTE.GlacierWhite, Mat = Enum.Material.Ice, Trans = 0.28, Speed = -0.78, Tilt = CFrame.Angles(math.rad(-18), math.rad(14), 0), Group = "CoreRing" },
+		{ Name = "CelestialOuterRing_3", Radius = 3.35 * sc, Segs = 16, Color = PALETTE.AuroraBlue, Mat = Enum.Material.Neon, Trans = 0.32, Speed = 0.52, Tilt = CFrame.Angles(math.rad(22), math.rad(-16), 0), Group = "OuterRing" },
+	}
+	for rIdx, spec in ipairs(ringSpecs) do
+		local rPivot = makePart(coreFolder, spec.Name .. "_Pivot", Vector3.new(0.1, 0.1, 0.1), spec.Color, Enum.Material.SmoothPlastic, 1)
+		local rWeld = weldPart(corePivot, rPivot, CFrame.new(0, 0, 0.35 * sc) * spec.Tilt)
+		local segLen = (2 * math.pi * spec.Radius / spec.Segs) * 0.76
+		local rParts = {}
+		for s = 1, spec.Segs do
+			local theta = ((s - 1) / spec.Segs) * math.pi * 2
+			local segMat = (s % 2 == 0) and spec.Mat or Enum.Material.Glass
+			local seg = makePart(coreFolder, spec.Name .. "_Seg_" .. s, Vector3.new(segLen, 0.09 * sc, 0.09 * sc), spec.Color, segMat, spec.Trans, Enum.PartType.Block, 0.3)
+			local sw = weldPart(rPivot, seg, CFrame.Angles(0, 0, theta) * CFrame.new(0, spec.Radius, 0))
+			self:_regPart(seg, spec.Group, 0, rIdx * 0.15, sw, sw.C0)
+			table.insert(rParts, seg)
+		end
+		table.insert(self.CoreRings, {
+			Pivot = rPivot,
+			Weld = rWeld,
+			BaseTilt = CFrame.new(0, 0, 0.35 * sc) * spec.Tilt,
+			Speed = spec.Speed,
+			Parts = rParts,
+			Index = rIdx,
+		})
+	end
+
+	for sIdx = 1, 8 do
+		local shard = makeWedge(coreFolder, "OrbitIceShard_" .. sIdx, Vector3.new(0.18 * sc, 0.48 * sc, 0.18 * sc), (sIdx % 2 == 0) and PALETTE.GlacierWhite or PALETTE.CrystalBlue, Enum.Material.Ice, 0.18, 0.35)
+		local sw = weldPart(corePivot, shard, CFrame.identity)
+		self:_regPart(shard, "Secondary", 0, sIdx / 8, sw, CFrame.identity)
+		table.insert(self.CoreShards, {
+			Weld = sw,
+			Part = shard,
+			Phase = ((sIdx - 1) / 8) * math.pi * 2,
+			Radius = (1.9 + (sIdx % 3) * 0.45) * sc,
+			Speed = (sIdx % 2 == 0 and 1 or -1) * (1.1 + (sIdx % 3) * 0.25),
+			BaseY = ((sIdx % 2 == 0) and 0.45 or -0.35) * sc,
+		})
+	end
+
+	local coreLight = Instance.new("PointLight")
+	coreLight.Name = "FrostCoreLight"
+	coreLight.Color = PALETTE.FrozenCyan
+	coreLight.Range = 16 * sc
+	coreLight.Brightness = 1.45
+	coreLight.Parent = innerCrystal
+	self.CoreLight = coreLight
+end
+
+-- ----------------------------------------------------------------------------
+-- 4B. COMPLETE 3D ARTICULATED WING BUILDER
+-- ----------------------------------------------------------------------------
+function FrostbornWingsFX:_buildWing(wingName, side)
+	local sc = self.Scale
+	local wingFolder = Instance.new("Folder")
+	wingFolder.Name = wingName
+	wingFolder.Parent = self.Model
+
+	local primaryFrameFolder = Instance.new("Folder")
+	primaryFrameFolder.Name = "PrimaryWingFrame"
+	primaryFrameFolder.Parent = wingFolder
+
+	local secondaryFrameFolder = Instance.new("Folder")
+	secondaryFrameFolder.Name = "SecondaryWingFrame"
+	secondaryFrameFolder.Parent = wingFolder
+
+	local crystalFeathersFolder = Instance.new("Folder")
+	crystalFeathersFolder.Name = "CrystalFeathers"
+	crystalFeathersFolder.Parent = wingFolder
+
+	local crystalTipsFolder = Instance.new("Folder")
+	crystalTipsFolder.Name = "CrystalTips"
+	crystalTipsFolder.Parent = wingFolder
+
+	local energyVeinsFolder = Instance.new("Folder")
+	energyVeinsFolder.Name = "EnergyVeins"
+	energyVeinsFolder.Parent = wingFolder
+
+	local shoulderPivot = makePart(wingFolder, "ShoulderPivot", Vector3.new(0.2, 0.2, 0.2), PALETTE.IceSilver, Enum.Material.Metal, 1)
+	local shoulderBaseC0 = CFrame.new(side * 0.72 * sc, 0.35 * sc, 0.08 * sc) * CFrame.Angles(0, side * math.rad(-14), 0)
+	local shoulderWeld = weldPart(self.WingRoot, shoulderPivot, shoulderBaseC0)
+
+	local jointCap = makePart(primaryFrameFolder, "ShoulderJointConnector", Vector3.new(0.75 * sc, 0.75 * sc, 0.65 * sc), PALETTE.IceSilver, Enum.Material.Metal, 0.04, Enum.PartType.Ball, 0.35)
+	local wCap = weldPart(shoulderPivot, jointCap, CFrame.identity)
+	self:_regPart(jointCap, "Frame", side, 0.05, wCap, CFrame.identity)
+
+	local midPivot = makePart(secondaryFrameFolder, "SecondaryWingPivot", Vector3.new(0.2, 0.2, 0.2), PALETTE.IceSilver, Enum.Material.SmoothPlastic, 1)
+	local midBaseC0 = CFrame.new(side * 5.6 * sc, 3.1 * sc, 0.45 * sc) * CFrame.Angles(0, side * math.rad(-6), side * math.rad(-4))
+	local midWeld = weldPart(shoulderPivot, midPivot, midBaseC0)
+
+	if side == -1 then
+		self.LeftShoulderPivot = shoulderPivot
+		self.LeftShoulderWeld = shoulderWeld
+		self.LeftShoulderBaseC0 = shoulderBaseC0
+		self.LeftMidWeld = midWeld
+		self.LeftMidBaseC0 = midBaseC0
+	else
+		self.RightShoulderPivot = shoulderPivot
+		self.RightShoulderWeld = shoulderWeld
+		self.RightShoulderBaseC0 = shoulderBaseC0
+		self.RightMidWeld = midWeld
+		self.RightMidBaseC0 = midBaseC0
+	end
+
+	local innerSpineDefs = {
+		{ Pos = Vector3.new(side * 1.45, 0.85, 0.12), Size = Vector3.new(3.2, 0.44, 0.38), Rot = Vector3.new(0, side * -6, side * 32), Mat = Enum.Material.SmoothPlastic, Col = PALETTE.DeepIce },
+		{ Pos = Vector3.new(side * 3.85, 2.25, 0.28), Size = Vector3.new(3.4, 0.40, 0.34), Rot = Vector3.new(0, side * -8, side * 26), Mat = Enum.Material.Ice, Col = PALETTE.DeepGlacier },
+		{ Pos = Vector3.new(side * 3.1, 1.45, 0.32), Size = Vector3.new(5.2, 1.4, 0.12), Rot = Vector3.new(0, side * -8, side * 24), Mat = Enum.Material.ForceField, Col = PALETTE.AuroraBlue, Trans = 0.45 },
+	}
+	for idx, def in ipairs(innerSpineDefs) do
+		local sp = makePart(primaryFrameFolder, "InnerSpineSeg_" .. idx, def.Size * sc, def.Col, def.Mat, def.Trans or 0.06, Enum.PartType.Block, 0.2)
+		local c0 = CFrame.new(def.Pos * sc) * CFrame.Angles(math.rad(def.Rot.X), math.rad(def.Rot.Y), math.rad(def.Rot.Z))
+		local w = weldPart(shoulderPivot, sp, c0)
+		self:_regPart(sp, "Frame", side, idx * 0.15, w, c0, Vector3.new(side * 2.0, 1.1, 0.8) * sc)
+
+		if idx <= 2 then
+			local clamp = makePart(primaryFrameFolder, "SpineClamp_" .. idx, Vector3.new(0.45 * sc, 0.56 * sc, 0.48 * sc), PALETTE.IceSilver, Enum.Material.Metal, 0.05, Enum.PartType.Cylinder, 0.4)
+			local cw = weldPart(sp, clamp, CFrame.new(side * 1.4 * sc, 0, 0) * CFrame.Angles(0, 0, math.rad(90)))
+			self:_regPart(clamp, "Frame", side, idx * 0.16, cw, cw.C0)
+		end
+	end
+
+	local outerSpineDefs = {
+		{ Pos = Vector3.new(side * 1.9, 0.72, 0.12), Size = Vector3.new(3.8, 0.36, 0.30), Rot = Vector3.new(0, side * -6, side * 16), Col = PALETTE.DeepGlacier, Mat = Enum.Material.Ice },
+		{ Pos = Vector3.new(side * 5.0, 1.05, 0.24), Size = Vector3.new(3.8, 0.30, 0.26), Rot = Vector3.new(0, side * -8, side * -2), Col = PALETTE.CrystalBlue, Mat = Enum.Material.Glass, Trans = 0.22 },
+		{ Pos = Vector3.new(side * 7.8, 0.55, 0.32), Size = Vector3.new(3.2, 0.24, 0.20), Rot = Vector3.new(0, side * -10, side * -18), Col = PALETTE.FrozenCyan, Mat = Enum.Material.Neon, Trans = 0.12 },
+	}
+	for idx, def in ipairs(outerSpineDefs) do
+		local sp = makePart(primaryFrameFolder, "OuterSpineSeg_" .. idx, def.Size * sc, def.Col, def.Mat, def.Trans or 0.1, Enum.PartType.Block, 0.3)
+		local c0 = CFrame.new(def.Pos * sc) * CFrame.Angles(math.rad(def.Rot.X), math.rad(def.Rot.Y), math.rad(def.Rot.Z))
+		local w = weldPart(midPivot, sp, c0)
+		self:_regPart(sp, "Frame", side, 0.4 + idx * 0.18, w, c0, Vector3.new(side * 2.8, 1.4, 1.0) * sc)
+	end
+
+	local outerTip = makeWedge(crystalTipsFolder, "OuterWingApexTip", Vector3.new(0.24 * sc, 2.8 * sc, 0.52 * sc), PALETTE.GlacierWhite, Enum.Material.Neon, 0.08, 0.3)
+	local apexC0 = CFrame.new(side * 9.8 * sc, -0.15 * sc, 0.42 * sc) * CFrame.Angles(0, side * math.rad(-10), side * math.rad(-108))
+	local apexW = weldPart(midPivot, outerTip, apexC0)
+	self:_regPart(outerTip, "Frame", side, 0.95, apexW, apexC0, Vector3.new(side * 3.5, 1.0, 1.2) * sc)
+
+	local ribDefs = {
+		{ Parent = shoulderPivot, Pos = Vector3.new(side * 2.5, -0.45, 0.35), Len = 5.4, RotZ = side * -18, Col = PALETTE.DeepIce },
+		{ Parent = midPivot, Pos = Vector3.new(side * 2.1, -1.65, 0.32), Len = 6.8, RotZ = side * -34, Col = PALETTE.DeepGlacier },
+		{ Parent = midPivot, Pos = Vector3.new(side * 4.9, -1.45, 0.38), Len = 7.4, RotZ = side * -26, Col = PALETTE.DeepGlacier },
+	}
+	for rIdx, rDef in ipairs(ribDefs) do
+		local rib = makePart(secondaryFrameFolder, "SupportRib_" .. rIdx, Vector3.new(rDef.Len * sc, 0.24 * sc, 0.22 * sc), rDef.Col, Enum.Material.SmoothPlastic, 0.08)
+		local c0 = CFrame.new(rDef.Pos * sc) * CFrame.Angles(0, side * math.rad(-10), math.rad(rDef.RotZ))
+		local rw = weldPart(rDef.Parent, rib, c0)
+		self:_regPart(rib, "Frame", side, 0.25 + rIdx * 0.2, rw, c0, Vector3.new(side * 1.8, -0.8, 0.9) * sc)
+
+		local branch = makeWedge(secondaryFrameFolder, "CrystalBranch_" .. rIdx, Vector3.new(0.18 * sc, 2.2 * sc, 0.32 * sc), PALETTE.IceSilver, Enum.Material.Ice, 0.16, 0.25)
+		local bw = weldPart(rib, branch, CFrame.new(side * 1.1 * sc, -0.55 * sc, 0) * CFrame.Angles(0, 0, side * math.rad(-42)))
+		self:_regPart(branch, "Frame", side, 0.35 + rIdx * 0.18, bw, bw.C0)
+	end
+
+	-- Primary Crystal Feathers (10 per wing)
+	local PRIMARY_COUNT = 10
+	for i = 1, PRIMARY_COUNT do
+		local frac = (i - 1) / (PRIMARY_COUNT - 1)
+		local attachToMid = (i >= 5)
+		local parentPivot = attachToMid and midPivot or shoulderPivot
+
+		local fanDeg
+		if frac < 0.35 then
+			fanDeg = 54 - (frac / 0.35) * 24
+		elseif frac < 0.75 then
+			fanDeg = 30 - ((frac - 0.35) / 0.40) * 34
+		else
+			fanDeg = -4 - ((frac - 0.75) / 0.25) * 32
+		end
+
+		local lengthCurve = math.sin(frac * math.pi * 0.82 + 0.32)
+		local fLen = (4.2 + lengthCurve * 4.4) * sc
+		local fWidth = (0.72 - frac * 0.16) * sc
+
+		local px, py, pz
+		if not attachToMid then
+			local localF = (i - 1) / 3
+			px = side * (1.2 + localF * 3.8) * sc
+			py = (0.75 + localF * 2.05) * sc
+			pz = (0.28 + i * 0.045) * sc
+		else
+			local localF = (i - 5) / (PRIMARY_COUNT - 5)
+			px = side * (0.45 + localF * 7.4) * sc
+			py = (0.35 + math.sin(localF * math.pi * 0.75) * 0.95 - localF * 0.85) * sc
+			pz = (0.26 + localF * 0.35) * sc
+		end
+
+		local baseC0 = CFrame.new(px, py, pz) * CFrame.Angles(math.rad(-4 - frac * 8), side * math.rad(-10 - frac * 8), side * math.rad(fanDeg))
+
+		local fBody = makePart(
+			crystalFeathersFolder,
+			string.format("PrimaryFeather_%02d", i),
+			Vector3.new(fLen, fWidth * 0.78, 0.14 * sc),
+			PALETTE.DeepGlacier,
+			Enum.Material.Glass,
+			0.26,
+			Enum.PartType.Block,
+			0.38
+		)
+		local rootBaseC0 = baseC0 * CFrame.new(side * (fLen * 0.42), 0, 0)
+		local fWeld = weldPart(parentPivot, fBody, rootBaseC0)
+		local flyOff = Vector3.new(side * (2.0 + frac * 2.4), 1.2 - frac * 0.9, 1.4) * sc
+		self:_regPart(fBody, "Primary", side, frac, fWeld, rootBaseC0, flyOff)
+
+		local fBase = makeWedge(crystalFeathersFolder, string.format("PrimaryBase_%02d", i), Vector3.new(0.18 * sc, fLen * 0.32, fWidth * 1.22), PALETTE.DeepIce, Enum.Material.Ice, 0.14, 0.25)
+		local wBase = weldPart(fBody, fBase, CFrame.new(-side * (fLen * 0.36), 0, 0) * CFrame.Angles(0, side * math.rad(90), side * math.rad(90)))
+		self:_regPart(fBase, "Primary", side, frac, wBase, wBase.C0)
+
+		local fTip = makeWedge(crystalTipsFolder, string.format("PrimaryTip_%02d", i), Vector3.new(0.16 * sc, fLen * 0.36, fWidth * 0.72), PALETTE.FrozenCyan, Enum.Material.Neon, 0.12, 0.25)
+		local wTip = weldPart(fBody, fTip, CFrame.new(side * (fLen * 0.64), 0, 0) * CFrame.Angles(0, side * math.rad(-90), side * math.rad(-90)))
+		self:_regPart(fTip, "Primary", side, frac, wTip, wTip.C0)
+
+		local edgeTop = makePart(crystalFeathersFolder, string.format("PrimaryEdgeTop_%02d", i), Vector3.new(fLen * 0.96, 0.08 * sc, 0.17 * sc), PALETTE.CrystalBlue, Enum.Material.Ice, 0.12, Enum.PartType.Block, 0.3)
+		local wET = weldPart(fBody, edgeTop, CFrame.new(0, fWidth * 0.41, 0))
+		self:_regPart(edgeTop, "Primary", side, frac, wET, wET.C0)
+
+		local edgeBot = makePart(crystalFeathersFolder, string.format("PrimaryEdgeBot_%02d", i), Vector3.new(fLen * 0.92, 0.07 * sc, 0.16 * sc), PALETTE.FrostGlow, Enum.Material.Neon, 0.18)
+		local wEB = weldPart(fBody, edgeBot, CFrame.new(0, -fWidth * 0.41, 0))
+		self:_regPart(edgeBot, "Primary", side, frac, wEB, wEB.C0)
+
+		local mainVein = makePart(energyVeinsFolder, string.format("MainVein_%02d", i), Vector3.new(fLen * 0.88, 0.07 * sc, 0.19 * sc), PALETTE.FrozenCyan, Enum.Material.Neon, 0.08)
+		local wMV = weldPart(fBody, mainVein, CFrame.new(side * (fLen * 0.04), 0, 0))
+		self:_regPart(mainVein, "Vein", side, frac, wMV, wMV.C0)
+
+		local branchA = makePart(energyVeinsFolder, string.format("BranchVeinA_%02d", i), Vector3.new(fLen * 0.28, 0.045 * sc, 0.18 * sc), PALETTE.CrystalBlue, Enum.Material.Neon, 0.14)
+		local wBA = weldPart(fBody, branchA, CFrame.new(side * (fLen * 0.12), fWidth * 0.18, 0) * CFrame.Angles(0, 0, side * math.rad(24)))
+		self:_regPart(branchA, "Vein", side, frac, wBA, wBA.C0)
+
+		local branchB = makePart(energyVeinsFolder, string.format("BranchVeinB_%02d", i), Vector3.new(fLen * 0.25, 0.045 * sc, 0.18 * sc), PALETTE.CrystalBlue, Enum.Material.Neon, 0.14)
+		local wBB = weldPart(fBody, branchB, CFrame.new(-side * (fLen * 0.05), -fWidth * 0.17, 0) * CFrame.Angles(0, 0, side * math.rad(-24)))
+		self:_regPart(branchB, "Vein", side, frac, wBB, wBB.C0)
+
+		local junction = makePart(energyVeinsFolder, string.format("VeinJunction_%02d", i), Vector3.new(0.18 * sc, 0.18 * sc, 0.21 * sc), PALETTE.GlacierWhite, Enum.Material.Neon, 0.04, Enum.PartType.Ball)
+		local wJN = weldPart(fBody, junction, CFrame.new(-side * (fLen * 0.14), 0, 0))
+		self:_regPart(junction, "Vein", side, frac, wJN, wJN.C0)
+
+		table.insert(self.PrimaryFeathers, {
+			RootWeld = fWeld,
+			BaseC0 = rootBaseC0,
+			Side = side,
+			Index = i,
+			OrderFrac = frac,
+			Veins = { mainVein, branchA, branchB },
+			Node = junction,
+			Tip = fTip,
+		})
+	end
+
+	-- Secondary Crystal Feathers (8 per wing)
+	local SECONDARY_COUNT = 8
+	for i = 1, SECONDARY_COUNT do
+		local frac = (i - 1) / (SECONDARY_COUNT - 1)
+		local attachToMid = (i >= 4)
+		local parentPivot = attachToMid and midPivot or shoulderPivot
+		local fanDeg = 38 - frac * 68
+		local fLen = (2.8 + math.sin(frac * math.pi) * 2.1) * sc
+		local fWidth = 0.52 * sc
+
+		local px, py, pz
+		if not attachToMid then
+			px = side * (1.5 + (i - 1) * 1.35) * sc
+			py = (0.25 + (i - 1) * 0.72) * sc
+			pz = (0.68 + i * 0.04) * sc
+		else
+			local lf = (i - 4) / (SECONDARY_COUNT - 4)
+			px = side * (0.6 + lf * 5.8) * sc
+			py = (-0.25 - lf * 0.95) * sc
+			pz = (0.66 + lf * 0.25) * sc
+		end
+
+		local baseC0 = CFrame.new(px, py, pz)
+			* CFrame.Angles(math.rad(-10), side * math.rad(-18), side * math.rad(fanDeg))
+			* CFrame.new(side * (fLen * 0.4), 0, 0)
+
+		local sBody = makePart(crystalFeathersFolder, string.format("SecondaryFeather_%02d", i), Vector3.new(fLen, fWidth, 0.11 * sc), PALETTE.DeepIce, Enum.Material.Glass, 0.32, Enum.PartType.Block, 0.32)
+		local sWeld = weldPart(parentPivot, sBody, baseC0)
+		self:_regPart(sBody, "Secondary", side, frac, sWeld, baseC0, Vector3.new(side * 1.8, 0.5, 1.8) * sc)
+
+		local sEdge = makePart(crystalFeathersFolder, string.format("SecondaryEdge_%02d", i), Vector3.new(fLen * 0.94, 0.07 * sc, 0.14 * sc), PALETTE.FrostGlow, Enum.Material.Ice, 0.15)
+		local wSE = weldPart(sBody, sEdge, CFrame.new(0, fWidth * 0.45, 0))
+		self:_regPart(sEdge, "Secondary", side, frac, wSE, wSE.C0)
+
+		local sVein = makePart(energyVeinsFolder, string.format("SecondaryVein_%02d", i), Vector3.new(fLen * 0.8, 0.05 * sc, 0.15 * sc), PALETTE.IceSilver, Enum.Material.Neon, 0.22)
+		local wSV = weldPart(sBody, sVein, CFrame.identity)
+		self:_regPart(sVein, "Secondary", side, frac, wSV, wSV.C0)
+
+		table.insert(self.SecondaryFeathers, {
+			RootWeld = sWeld,
+			BaseC0 = baseC0,
+			Side = side,
+			Index = i,
+			OrderFrac = frac,
+		})
+	end
+
+	-- Giant Outer Glacier Blades (3 per wing)
+	local bladeSpecs = {
+		{ Name = "UpperGlacierBlade", Pos = Vector3.new(side * 6.4, 2.35, 0.25), Len = 6.4, Width = 0.88, Deg = 22, TipTrail = true },
+		{ Name = "MiddleGlacierBlade", Pos = Vector3.new(side * 7.2, 0.35, 0.32), Len = 5.4, Width = 0.78, Deg = -8, TipTrail = true },
+		{ Name = "LowerGlacierBlade", Pos = Vector3.new(side * 5.6, -1.65, 0.38), Len = 4.6, Width = 0.70, Deg = -32, TipTrail = false },
+	}
+	for bIdx, bs in ipairs(bladeSpecs) do
+		local c0 = CFrame.new(bs.Pos * sc)
+			* CFrame.Angles(math.rad(-5), side * math.rad(-14), side * math.rad(bs.Deg))
+			* CFrame.new(side * (bs.Len * 0.42 * sc), 0, 0)
+
+		local bCore = makePart(crystalFeathersFolder, bs.Name, Vector3.new(bs.Len * sc, bs.Width * sc, 0.18 * sc), PALETTE.CrystalBlue, Enum.Material.Glass, 0.3, Enum.PartType.Block, 0.45)
+		local bWeld = weldPart(midPivot, bCore, c0)
+		self:_regPart(bCore, "OuterBlade", side, bIdx / 3, bWeld, c0, Vector3.new(side * 3.5, 1.5 - bIdx * 0.6, 1.2) * sc)
+
+		local bWhiteEdge = makePart(crystalFeathersFolder, bs.Name .. "_WhiteEdge", Vector3.new(bs.Len * 0.96 * sc, 0.11 * sc, 0.22 * sc), PALETTE.GlacierWhite, Enum.Material.Ice, 0.08, Enum.PartType.Block, 0.3)
+		local wWE = weldPart(bCore, bWhiteEdge, CFrame.new(0, bs.Width * 0.46 * sc, 0))
+		self:_regPart(bWhiteEdge, "OuterBlade", side, bIdx / 3, wWE, wWE.C0)
+
+		local bTip = makeWedge(crystalTipsFolder, bs.Name .. "_CyanTip", Vector3.new(0.20 * sc, bs.Len * 0.42 * sc, bs.Width * 0.95 * sc), PALETTE.FrozenCyan, Enum.Material.Neon, 0.08, 0.3)
+		local wBT = weldPart(bCore, bTip, CFrame.new(side * (bs.Len * 0.68 * sc), 0, 0) * CFrame.Angles(0, side * math.rad(-90), side * math.rad(-90)))
+		self:_regPart(bTip, "OuterBlade", side, bIdx / 3, wBT, wBT.C0)
+
+		if bs.TipTrail then
+			local att0 = Instance.new("Attachment")
+			att0.Position = Vector3.new(side * (bs.Len * 0.55 * sc), 0.16 * sc, 0)
+			att0.Parent = bCore
+
+			local att1 = Instance.new("Attachment")
+			att1.Position = Vector3.new(side * (bs.Len * 0.55 * sc), -0.16 * sc, 0)
+			att1.Parent = bCore
+
+			local moveTrail = Instance.new("Trail")
+			moveTrail.Name = bs.Name .. "_MoveTrail"
+			moveTrail.Attachment0 = att0
+			moveTrail.Attachment1 = att1
+			moveTrail.Lifetime = 0.42
+			moveTrail.MinLength = 0.1
+			moveTrail.Enabled = false
+			moveTrail.LightEmission = 1
+			moveTrail.Color = ColorSequence.new({
+				ColorSequenceKeypoint.new(0, PALETTE.GlacierWhite),
+				ColorSequenceKeypoint.new(0.45, PALETTE.FrozenCyan),
+				ColorSequenceKeypoint.new(1, PALETTE.AuroraBlue),
+			})
+			moveTrail.Transparency = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 0.15),
+				NumberSequenceKeypoint.new(1, 1),
+			})
+			moveTrail.Parent = bCore
+			table.insert(self.Trails, moveTrail)
+			table.insert(self.WingTipTrails, moveTrail)
+
+			local sovTrail = Instance.new("Trail")
+			sovTrail.Name = bs.Name .. "_SovereignTrail"
+			sovTrail.Attachment0 = att0
+			sovTrail.Attachment1 = att1
+			sovTrail.Lifetime = 1.05
+			sovTrail.MinLength = 0.08
+			sovTrail.Enabled = false
+			sovTrail.LightEmission = 1
+			sovTrail.Color = ColorSequence.new({
+				ColorSequenceKeypoint.new(0, PALETTE.GlacierWhite),
+				ColorSequenceKeypoint.new(0.5, PALETTE.FrostGlow),
+				ColorSequenceKeypoint.new(1, PALETTE.FrozenCyan),
+			})
+			sovTrail.Transparency = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 0.05),
+				NumberSequenceKeypoint.new(1, 1),
+			})
+			sovTrail.Parent = bCore
+			table.insert(self.Trails, sovTrail)
+			table.insert(self.OuterBladeTrails, sovTrail)
+
+			local sparkPE = Instance.new("ParticleEmitter")
+			sparkPE.Name = "CrystalSparkles_" .. bIdx
+			sparkPE.Color = ColorSequence.new(PALETTE.GlacierWhite, PALETTE.FrozenCyan)
+			sparkPE.Size = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 0.03),
+				NumberSequenceKeypoint.new(0.5, 0.11),
+				NumberSequenceKeypoint.new(1, 0),
+			})
+			sparkPE.Transparency = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 0.05),
+				NumberSequenceKeypoint.new(1, 1),
+			})
+			sparkPE.Lifetime = NumberRange.new(0.45, 0.95)
+			sparkPE.Rate = 6
+			sparkPE.Speed = NumberRange.new(0.5, 1.5)
+			sparkPE.SpreadAngle = Vector2.new(90, 90)
+			sparkPE.LightEmission = 1
+			sparkPE.Parent = att0
+			table.insert(self.Emitters, { Emitter = sparkPE, IdleRate = 6, Kind = "Sparkle" })
+		end
+
+		table.insert(self.OuterBlades, {
+			RootWeld = bWeld,
+			BaseC0 = c0,
+			Side = side,
+			Index = bIdx,
+		})
+	end
+
+	-- Lower Frost Feathers (4 per wing)
+	for lIdx = 1, 4 do
+		local lf = (lIdx - 1) / 3
+		local lLen = (2.6 + (1 - lf) * 1.4) * sc
+		local lPos = Vector3.new(side * (1.4 + lf * 3.4), -0.85 - lf * 0.55, 0.42 + lf * 0.12) * sc
+		local lBaseC0 = CFrame.new(lPos)
+			* CFrame.Angles(math.rad(8), side * math.rad(-10), side * math.rad(-62 - lf * 16))
+			* CFrame.new(side * (lLen * 0.42), 0, 0)
+
+		local lBody = makePart(crystalFeathersFolder, "LowerFrostFeather_" .. lIdx, Vector3.new(lLen, 0.44 * sc, 0.12 * sc), PALETTE.DeepGlacier, Enum.Material.Ice, 0.2, Enum.PartType.Block, 0.25)
+		local lWeld = weldPart(shoulderPivot, lBody, lBaseC0)
+		self:_regPart(lBody, "Lower", side, lf, lWeld, lBaseC0, Vector3.new(side * 1.2, -1.4, 0.9) * sc)
+
+		local lTip = makeWedge(crystalTipsFolder, "LowerFrostTip_" .. lIdx, Vector3.new(0.14 * sc, lLen * 0.34, 0.42 * sc), PALETTE.FrostGlow, Enum.Material.Neon, 0.22)
+		local wLT = weldPart(lBody, lTip, CFrame.new(side * (lLen * 0.64), 0, 0) * CFrame.Angles(0, side * math.rad(-90), side * math.rad(-90)))
+		self:_regPart(lTip, "Lower", side, lf, wLT, wLT.C0)
+
+		table.insert(self.LowerFeathers, {
+			RootWeld = lWeld,
+			BaseC0 = lBaseC0,
+			Side = side,
+			Index = lIdx,
+		})
+	end
+end
+
+-- ----------------------------------------------------------------------------
+-- 4C. PARTICLE SYSTEMS & AURORA FX
+-- ----------------------------------------------------------------------------
+function FrostbornWingsFX:_buildAuroraAndSnowSystems()
+	local sc = self.Scale
+
+	local auroraFolder = Instance.new("Folder")
+	auroraFolder.Name = "AuroraFX"
+	auroraFolder.Parent = self.Model
+	self.AuroraFolder = auroraFolder
+
+	local snowFolder = Instance.new("Folder")
+	snowFolder.Name = "SnowParticles"
+	snowFolder.Parent = self.Model
+	self.SnowFolder = snowFolder
+
+	local snowHost = makePart(snowFolder, "SnowVolumeHost", Vector3.new(18 * sc, 7 * sc, 3 * sc), PALETTE.GlacierWhite, Enum.Material.SmoothPlastic, 1)
+	weldPart(self.WingRoot, snowHost, CFrame.new(0, 2.2 * sc, 0.9 * sc))
+	self.SnowHost = snowHost
+
+	local snowPE = Instance.new("ParticleEmitter")
+	snowPE.Name = "AmbientSnow"
+	snowPE.Color = ColorSequence.new(PALETTE.GlacierWhite, PALETTE.IceSilver)
+	snowPE.Size = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.05),
+		NumberSequenceKeypoint.new(0.5, 0.11),
+		NumberSequenceKeypoint.new(1, 0),
+	})
+	snowPE.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.25),
+		NumberSequenceKeypoint.new(0.75, 0.4),
+		NumberSequenceKeypoint.new(1, 1),
+	})
+	snowPE.Lifetime = NumberRange.new(2.0, 4.0)
+	snowPE.Speed = NumberRange.new(1.0, 2.6)
+	snowPE.Rate = 16
+	snowPE.Acceleration = Vector3.new(0, -1.8, 0)
+	snowPE.SpreadAngle = Vector2.new(140, 140)
+	snowPE.LightEmission = 0.6
+	snowPE.RotSpeed = NumberRange.new(-60, 60)
+	snowPE.Parent = snowHost
+	self.AmbientSnow = snowPE
+	table.insert(self.Emitters, { Emitter = snowPE, IdleRate = 16, Kind = "Snow" })
+
+	local mistHost = makePart(snowFolder, "LowerMistHost", Vector3.new(11 * sc, 1.5 * sc, 2 * sc), PALETTE.CrystalBlue, Enum.Material.SmoothPlastic, 1)
+	weldPart(self.WingRoot, mistHost, CFrame.new(0, -1.6 * sc, 0.8 * sc))
+
+	local mistPE = Instance.new("ParticleEmitter")
+	mistPE.Name = "FrozenMist"
+	mistPE.Color = ColorSequence.new(PALETTE.FrostGlow, PALETTE.CrystalBlue)
+	mistPE.Size = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.4),
+		NumberSequenceKeypoint.new(0.6, 1.05),
+		NumberSequenceKeypoint.new(1, 1.6),
+	})
+	mistPE.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.88),
+		NumberSequenceKeypoint.new(0.45, 0.82),
+		NumberSequenceKeypoint.new(1, 1),
+	})
+	mistPE.Lifetime = NumberRange.new(1.8, 3.0)
+	mistPE.Speed = NumberRange.new(0.4, 1.2)
+	mistPE.Rate = 8
+	mistPE.SpreadAngle = Vector2.new(120, 45)
+	mistPE.LightEmission = 0.35
+	mistPE.Parent = mistHost
+	self.FrozenMist = mistPE
+	table.insert(self.Emitters, { Emitter = mistPE, IdleRate = 8, Kind = "Mist" })
+
+	local auroraAtt = Instance.new("Attachment")
+	auroraAtt.Name = "AuroraCoreOrigin"
+	auroraAtt.Position = Vector3.new(0, 0.4 * sc, 0.25 * sc)
+	auroraAtt.Parent = self.CorePivot
+
+	local auroraPE = Instance.new("ParticleEmitter")
+	auroraPE.Name = "AuroraParticles"
+	auroraPE.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, PALETTE.GlacierWhite),
+		ColorSequenceKeypoint.new(0.45, PALETTE.FrozenCyan),
+		ColorSequenceKeypoint.new(1, PALETTE.AuroraBlue),
+	})
+	auroraPE.Size = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.06),
+		NumberSequenceKeypoint.new(0.4, 0.18),
+		NumberSequenceKeypoint.new(1, 0),
+	})
+	auroraPE.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.35),
+		NumberSequenceKeypoint.new(0.7, 0.55),
+		NumberSequenceKeypoint.new(1, 1),
+	})
+	auroraPE.Lifetime = NumberRange.new(1.6, 2.6)
+	auroraPE.Speed = NumberRange.new(1.2, 2.6)
+	auroraPE.Acceleration = Vector3.new(0, 2.2, 0)
+	auroraPE.Rate = 8
+	auroraPE.SpreadAngle = Vector2.new(35, 35)
+	auroraPE.LightEmission = 0.95
+	auroraPE.Parent = auroraAtt
+	self.AuroraEmitter = auroraPE
+	table.insert(self.Emitters, { Emitter = auroraPE, IdleRate = 8, Kind = "Aurora" })
+
+	local bAttL = Instance.new("Attachment")
+	bAttL.Position = Vector3.new(-7.5 * sc, 4.2 * sc, 0.8 * sc)
+	bAttL.Parent = self.WingRoot
+
+	local bAttR = Instance.new("Attachment")
+	bAttR.Position = Vector3.new(7.5 * sc, 4.2 * sc, 0.8 * sc)
+	bAttR.Parent = self.WingRoot
+
+	local auroraBeam = Instance.new("Beam")
+	auroraBeam.Name = "UpperAuroraRibbon"
+	auroraBeam.Attachment0 = bAttL
+	auroraBeam.Attachment1 = bAttR
+	auroraBeam.CurveSize0 = 2.8 * sc
+	auroraBeam.CurveSize1 = -2.8 * sc
+	auroraBeam.Width0 = 1.0 * sc
+	auroraBeam.Width1 = 1.0 * sc
+	auroraBeam.FaceCamera = true
+	auroraBeam.LightEmission = 0.9
+	auroraBeam.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, PALETTE.AuroraBlue),
+		ColorSequenceKeypoint.new(0.5, PALETTE.GlacierWhite),
+		ColorSequenceKeypoint.new(1, PALETTE.FrozenCyan),
+	})
+	auroraBeam.Transparency = NumberSequence.new(0.84)
+	auroraBeam.Enabled = false
+	auroraBeam.Parent = auroraFolder
+	self.AuroraBeam = auroraBeam
+	table.insert(self.Beams, auroraBeam)
+
+	local wave = makePart(auroraFolder, "FrostShockwave", Vector3.new(0.3, 0.3, 0.3), PALETTE.FrozenCyan, Enum.Material.Neon, 1, Enum.PartType.Ball)
+	local waveMesh = addMesh(wave, Enum.MeshType.Sphere, Vector3.new(0.1, 0.08, 0.1))
+	weldPart(self.CorePivot, wave, CFrame.identity)
+	self.WavePart = wave
+	self.WaveMesh = waveMesh
+end
+
+function FrostbornWingsFX:_emitWave(color, maxScale, duration, atFeet)
+	if self.Destroyed then
+		return
+	end
+	local scaledMax = (maxScale or 56) * self.Scale
+	if atFeet and self.PlayerAnchor and self.PlayerAnchor.Parent then
+		local footRing = makePart(self.AuroraFolder, "LandingFrostPulse", Vector3.new(0.25, 0.25, 0.25), color or PALETTE.FrostGlow, Enum.Material.Neon, 0.15, Enum.PartType.Cylinder)
+		footRing.Anchored = true
+		footRing.CFrame = self.PlayerAnchor.CFrame * CFrame.new(0, -2.85, 0) * CFrame.Angles(0, 0, math.rad(90))
+		local fMesh = addMesh(footRing, Enum.MeshType.Cylinder, Vector3.new(0.06, 1, 1))
+		table.insert(self.TempAbilityObjects, footRing)
+
+		self:_trackTween(TweenService:Create(fMesh, TweenInfo.new(duration or 0.65, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+			Scale = Vector3.new(0.06, scaledMax, scaledMax),
+		}))
+		self:_trackTween(TweenService:Create(footRing, TweenInfo.new(duration or 0.65, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+			Transparency = 1,
+		}))
+		task.delay((duration or 0.65) + 0.05, function()
+			if footRing and footRing.Parent then
+				footRing:Destroy()
+			end
+		end)
+		return
+	end
+
+	if not self.WavePart then
+		return
+	end
+	self.WavePart.Color = color or PALETTE.FrozenCyan
+	self.WavePart.Transparency = 0.08
+	self.WaveMesh.Scale = Vector3.new(1, 0.14, 1)
+	self:_trackTween(TweenService:Create(self.WaveMesh, TweenInfo.new(duration or 0.95, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+		Scale = Vector3.new(scaledMax, 0.22, scaledMax),
+	}))
+	self:_trackTween(TweenService:Create(self.WavePart, TweenInfo.new(duration or 0.95, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+		Transparency = 1,
+	}))
+end
+
+function FrostbornWingsFX:_clearList(list)
+	for i = #list, 1, -1 do
+		local obj = list[i]
+		if obj and obj.Parent then
+			pcall(function()
+				obj:Destroy()
+			end)
+		end
+		list[i] = nil
+	end
+end
+
+function FrostbornWingsFX:_setOuterBladeTrails(enabled)
+	for _, tr in ipairs(self.OuterBladeTrails) do
+		tr.Enabled = enabled
+	end
+end
+
+-- ----------------------------------------------------------------------------
+-- 5. 6-PHASE SUMMON ANIMATION (~6.5 SECONDS)
+-- ----------------------------------------------------------------------------
+function FrostbornWingsFX:PlaySummon()
+	if self.Destroyed then
+		return
+	end
+	self:_clearList(self.TempSummonObjects)
+	self:_clearList(self.TempAbilityObjects)
+	self:_clearList(self.TempUltimateObjects)
+
+	self.StateToken += 1
+	local myToken = self.StateToken
+	self.State = "Summon"
+	self.StateTime = 0
+	self.FoldBlend = 0
+
+	for _, rec in ipairs(self.AllParts) do
+		rec.Flashed = false
+		rec.Part.Transparency = 1
+	end
+	self.AuroraBeam.Enabled = false
+
+	local sc = self.Scale
+	local flashPart = makePart(self.AuroraFolder, "AwakeningWhiteFlash", Vector3.new(0.5, 0.5, 0.5), PALETTE.GlacierWhite, Enum.Material.Neon, 0.05, Enum.PartType.Ball)
+	local fMesh = addMesh(flashPart, Enum.MeshType.Sphere, Vector3.new(1, 1, 1))
+	weldPart(self.CorePivot, flashPart, CFrame.identity)
+	table.insert(self.TempSummonObjects, flashPart)
+	self:_trackTween(TweenService:Create(fMesh, TweenInfo.new(0.65, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+		Scale = Vector3.new(16 * sc, 16 * sc, 16 * sc),
+	}))
+	self:_trackTween(TweenService:Create(flashPart, TweenInfo.new(0.65), { Transparency = 1 }))
+
+	if self.AmbientSnow then
+		self.AmbientSnow:Emit(24)
+	end
+
+	task.delay(4.45, function()
+		if self.Destroyed or self.StateToken ~= myToken then
+			return
+		end
+		self:_emitWave(PALETTE.CrystalBlue, 46, 0.9)
+		if self.AuroraEmitter then
+			self.AuroraEmitter:Emit(25)
+		end
+	end)
+
+	task.delay(5.65, function()
+		if self.Destroyed or self.StateToken ~= myToken then
+			return
+		end
+		self:_emitWave(PALETTE.GlacierWhite, 68, 1.0)
+		if self.AmbientSnow then
+			self.AmbientSnow:Emit(65)
+		end
+		self.AuroraBeam.Enabled = true
+	end)
+
+	task.delay(6.55, function()
+		self:_clearList(self.TempSummonObjects)
+		if not self.Destroyed and self.StateToken == myToken then
+			self.State = "Idle"
+		end
+	end)
+end
+
+-- ----------------------------------------------------------------------------
+-- 6. FOLD WINGS TOGGLE
+-- ----------------------------------------------------------------------------
+function FrostbornWingsFX:PlayFold()
+	if self.Destroyed or self.State == "Dismiss" or self.State == "Summon" then
+		return
+	end
+	self.StateToken += 1
+	if self.State == "Fold" then
+		self.State = "Idle"
+	else
+		self.State = "Fold"
+		self.StateTime = 0
+	end
+end
+
+-- ----------------------------------------------------------------------------
+-- 7. SPECIAL ABILITY — FROST NOVA (~4.5 SECONDS)
+-- ----------------------------------------------------------------------------
+function FrostbornWingsFX:PlayFrostNova()
+	if self.Destroyed or self.State == "Dismiss" or self.State == "Ultimate" then
+		return
+	end
+	self:_clearList(self.TempAbilityObjects)
+	self.StateToken += 1
+	local myToken = self.StateToken
+	self.State = "Special"
+	self.StateTime = 0
+
+	local sc = self.Scale
+	local novaFolder = Instance.new("Folder")
+	novaFolder.Name = "FrostNovaFX"
+	novaFolder.Parent = self.AuroraFolder
+	table.insert(self.TempAbilityObjects, novaFolder)
+
+	local novaShards = {}
+	for i = 1, 10 do
+		local shard = makeWedge(novaFolder, "NovaShard_" .. i, Vector3.new(0.32 * sc, 1.15 * sc, 0.32 * sc), (i % 2 == 0) and PALETTE.GlacierWhite or PALETTE.FrozenCyan, Enum.Material.Neon, 1)
+		local sw = weldPart(self.WingRoot, shard, CFrame.identity)
+		table.insert(novaShards, { Part = shard, Weld = sw, Phase = ((i - 1) / 10) * math.pi * 2, Radius = (3.6 + (i % 3) * 0.8) * sc })
+		self:_trackTween(TweenService:Create(shard, TweenInfo.new(0.6), { Transparency = 0.1 }))
+	end
+
+	local wingSilL = makeWedge(novaFolder, "NovaWingSilhouetteL", Vector3.new(0.18 * sc, 12.5 * sc, 6.5 * sc), PALETTE.FrozenCyan, Enum.Material.ForceField, 1)
+	local wSilL = weldPart(self.WingRoot, wingSilL, CFrame.new(-7.2 * sc, 2.2 * sc, 1.4 * sc) * CFrame.Angles(0, math.rad(-15), math.rad(72)))
+
+	local wingSilR = makeWedge(novaFolder, "NovaWingSilhouetteR", Vector3.new(0.18 * sc, 12.5 * sc, 6.5 * sc), PALETTE.FrozenCyan, Enum.Material.ForceField, 1)
+	local wSilR = weldPart(self.WingRoot, wingSilR, CFrame.new(7.2 * sc, 2.2 * sc, 1.4 * sc) * CFrame.Angles(0, math.rad(15), math.rad(-72)))
+
+	task.delay(1.45, function()
+		if self.Destroyed or self.StateToken ~= myToken then
+			return
+		end
+		self:_emitWave(PALETTE.GlacierWhite, 76, 1.15)
+		if self.AmbientSnow then
+			self.AmbientSnow:Emit(95)
+		end
+		if self.AuroraEmitter then
+			self.AuroraEmitter:Emit(45)
+		end
+		self:_setOuterBladeTrails(true)
+
+		wingSilL.Transparency = 0.25
+		wingSilR.Transparency = 0.25
+		self:_trackTween(TweenService:Create(wSilL, TweenInfo.new(1.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+			C0 = CFrame.new(-10.5 * sc, 3.2 * sc, 2.2 * sc) * CFrame.Angles(0, math.rad(-22), math.rad(66)),
+		}))
+		self:_trackTween(TweenService:Create(wSilR, TweenInfo.new(1.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+			C0 = CFrame.new(10.5 * sc, 3.2 * sc, 2.2 * sc) * CFrame.Angles(0, math.rad(22), math.rad(-66)),
+		}))
+		self:_trackTween(TweenService:Create(wingSilL, TweenInfo.new(1.5), { Transparency = 1 }))
+		self:_trackTween(TweenService:Create(wingSilR, TweenInfo.new(1.5), { Transparency = 1 }))
+	end)
+
+	self._activeSpecialUpdate = function(st)
+		for _, ns in ipairs(novaShards) do
+			if ns.Part and ns.Part.Parent then
+				local ang = ns.Phase + st * 3.4
+				local expand = (st > 1.45) and (1 + math.min((st - 1.45) * 0.9, 0.85)) or 1
+				ns.Weld.C0 = CFrame.new(math.cos(ang) * ns.Radius * expand, math.sin(st * 2.5 + ns.Phase) * 1.4 * sc, math.sin(ang) * ns.Radius * expand)
+					* CFrame.Angles(st * 2.5, ang, 0)
+			end
+		end
+	end
+
+	task.delay(3.5, function()
+		if self.Destroyed or self.StateToken ~= myToken then
+			return
+		end
+		self:_setOuterBladeTrails(false)
+		for _, ns in ipairs(novaShards) do
+			if ns.Part and ns.Part.Parent then
+				self:_trackTween(TweenService:Create(ns.Part, TweenInfo.new(0.8), { Transparency = 1 }))
+			end
+		end
+	end)
+
+	task.delay(4.5, function()
+		self._activeSpecialUpdate = nil
+		self:_clearList(self.TempAbilityObjects)
+		if not self.Destroyed and self.StateToken == myToken then
+			self.State = "Idle"
+		end
+	end)
+end
+
+-- ----------------------------------------------------------------------------
+-- 8. ULTIMATE ABILITY — ABSOLUTE ZERO: WINTER SOVEREIGN (~8.5 SECONDS)
+-- ----------------------------------------------------------------------------
+function FrostbornWingsFX:PlayAbsoluteZero()
+	if self.Destroyed or self.State == "Dismiss" then
+		return
+	end
+	self:_clearList(self.TempAbilityObjects)
+	self:_clearList(self.TempUltimateObjects)
+	self.StateToken += 1
+	local myToken = self.StateToken
+	self.State = "Ultimate"
+	self.StateTime = 0
+
+	local sc = self.Scale
+	local ultFolder = Instance.new("Folder")
+	ultFolder.Name = "AbsoluteZeroUltimateFX"
+	ultFolder.Parent = self.AuroraFolder
+	table.insert(self.TempUltimateObjects, ultFolder)
+
+	if self.AmbientSnow then
+		self.AmbientSnow.Speed = NumberRange.new(0.15, 0.45)
+		self.AmbientSnow.Rate = 6
+	end
+	self.AuroraBeam.Enabled = true
+	self.AuroraBeam.Transparency = NumberSequence.new(0.35)
+
+	local giantRings = {}
+	for r = 1, 3 do
+		local ring = makePart(ultFolder, "GiantCrystalRing_" .. r, Vector3.new(0.3, 0.3, 0.3), (r == 2) and PALETTE.GlacierWhite or PALETTE.FrozenCyan, Enum.Material.Neon, 0.25, Enum.PartType.Cylinder)
+		local rMesh = addMesh(ring, Enum.MeshType.Cylinder, Vector3.new(0.08, 1, 1))
+		local rw = weldPart(self.CorePivot, ring, CFrame.new(0, 0.6 * sc, (1.6 + r * 0.55) * sc) * CFrame.Angles(0, math.rad(90), 0))
+		self:_trackTween(TweenService:Create(rMesh, TweenInfo.new(0.95, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
+			Scale = Vector3.new(0.08, (26 + r * 14) * sc, (26 + r * 14) * sc),
+		}))
+		table.insert(giantRings, { Part = ring, Mesh = rMesh, Weld = rw, Z = (1.6 + r * 0.55) * sc, Speed = (r % 2 == 0 and -1.2 or 1.0) })
+	end
+
+	local ultShards = {}
+	local haloSegs = {}
+	task.delay(1.4, function()
+		if self.Destroyed or self.StateToken ~= myToken then
+			return
+		end
+		local haloPivot = makePart(ultFolder, "GiantHaloPivot", Vector3.new(0.2, 0.2, 0.2), PALETTE.GlacierWhite, Enum.Material.SmoothPlastic, 1)
+		local hWeld = weldPart(self.CorePivot, haloPivot, CFrame.new(0, 1.4 * sc, 2.2 * sc))
+		self._ultHaloWeld = hWeld
+
+		for i = 1, 12 do
+			local ang = ((i - 1) / 12) * math.pi * 2
+			local seg = makeWedge(ultFolder, "CrystalHaloSpire_" .. i, Vector3.new(0.35 * sc, 2.6 * sc, 0.55 * sc), (i % 2 == 0) and PALETTE.CrystalBlue or PALETTE.GlacierWhite, Enum.Material.Glass, 0.22, 0.45)
+			weldPart(haloPivot, seg, CFrame.Angles(0, 0, ang) * CFrame.new(0, 6.2 * sc, 0))
+			table.insert(haloSegs, seg)
+		end
+
+		local shardOffsets = {
+			Vector3.new(-10.5, 6.2, 1.5),
+			Vector3.new(-6.2, 8.0, 1.8),
+			Vector3.new(6.2, 8.0, 1.8),
+			Vector3.new(10.5, 6.2, 1.5),
+			Vector3.new(-13.2, 1.8, 1.6),
+			Vector3.new(13.2, 1.8, 1.6),
+		}
+		for idx, off in ipairs(shardOffsets) do
+			local sh = makeWedge(ultFolder, "GlacierAscensionShard_" .. idx, Vector3.new(0.85 * sc, 4.2 * sc, 0.85 * sc), PALETTE.CrystalBlue, Enum.Material.Ice, 0.16, 0.4)
+			local sw = weldPart(self.WingRoot, sh, CFrame.new(off * sc) * CFrame.Angles(0, 0, math.rad(off.X > 0 and -22 or 22)))
+			table.insert(ultShards, { Part = sh, Weld = sw, BasePos = off * sc, Index = idx })
+		end
+	end)
+
+	task.delay(4.2, function()
+		if self.Destroyed or self.StateToken ~= myToken then
+			return
+		end
+
+		local burstSphere = makePart(ultFolder, "AbsoluteZeroBurstSphere", Vector3.new(0.5, 0.5, 0.5), PALETTE.GlacierWhite, Enum.Material.Neon, 0.12, Enum.PartType.Ball)
+		local bMesh = addMesh(burstSphere, Enum.MeshType.Sphere, Vector3.new(2, 2, 2))
+		weldPart(self.CorePivot, burstSphere, CFrame.identity)
+		self:_trackTween(TweenService:Create(bMesh, TweenInfo.new(1.25, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+			Scale = Vector3.new(68 * sc, 68 * sc, 68 * sc),
+		}))
+		self:_trackTween(TweenService:Create(burstSphere, TweenInfo.new(1.25), { Transparency = 1 }))
+
+		for k = 1, 3 do
+			local expRing = makePart(ultFolder, "BurstRing_" .. k, Vector3.new(0.3, 0.3, 0.3), (k == 1) and PALETTE.GlacierWhite or PALETTE.FrozenCyan, Enum.Material.Neon, 0.15, Enum.PartType.Cylinder)
+			local eMesh = addMesh(expRing, Enum.MeshType.Cylinder, Vector3.new(0.08, 2, 2))
+			weldPart(self.CorePivot, expRing, CFrame.Angles(math.rad((k - 2) * 24), 0, math.rad(90)))
+			local dur = 0.75 + k * 0.35
+			self:_trackTween(TweenService:Create(eMesh, TweenInfo.new(dur, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+				Scale = Vector3.new(0.08, (65 + k * 24) * sc, (65 + k * 24) * sc),
+			}))
+			self:_trackTween(TweenService:Create(expRing, TweenInfo.new(dur), { Transparency = 1 }))
+		end
+
+		for side = -1, 1, 2 do
+			local giantSil = makeWedge(ultFolder, "SovereignSilhouette_" .. side, Vector3.new(0.25 * sc, 18.5 * sc, 9.5 * sc), PALETTE.FrostGlow, Enum.Material.ForceField, 0.18)
+			local wGS = weldPart(self.WingRoot, giantSil, CFrame.new(side * 9.8 * sc, 3.6 * sc, 2.4 * sc) * CFrame.Angles(0, side * math.rad(-18), side * math.rad(-70)))
+			self:_trackTween(TweenService:Create(wGS, TweenInfo.new(1.6, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+				C0 = CFrame.new(side * 14.5 * sc, 5.0 * sc, 3.2 * sc) * CFrame.Angles(0, side * math.rad(-25), side * math.rad(-64)),
+			}))
+			self:_trackTween(TweenService:Create(giantSil, TweenInfo.new(1.8), { Transparency = 1 }))
+		end
+
+		if self.AmbientSnow then
+			self.AmbientSnow.Speed = NumberRange.new(2.5, 6.0)
+			self.AmbientSnow.Rate = 44
+			self.AmbientSnow:Emit(140)
+		end
+		if self.AuroraEmitter then
+			self.AuroraEmitter:Emit(70)
+		end
+		self:_setOuterBladeTrails(true)
+	end)
+
+	self._activeUltimateUpdate = function(st)
+		for _, gr in ipairs(giantRings) do
+			if gr.Part and gr.Part.Parent then
+				gr.Weld.C0 = CFrame.new(0, 0.6 * sc, gr.Z) * CFrame.Angles(st * gr.Speed, math.rad(90), 0)
+			end
+		end
+		if self._ultHaloWeld and self._ultHaloWeld.Parent then
+			self._ultHaloWeld.C0 = CFrame.new(0, 1.4 * sc, 2.2 * sc) * CFrame.Angles(0, 0, st * 0.75)
+		end
+		for _, us in ipairs(ultShards) do
+			if us.Part and us.Part.Parent then
+				local bob = math.sin(st * 2.8 + us.Index) * 0.65 * sc
+				us.Weld.C0 = CFrame.new(us.BasePos + Vector3.new(0, bob, 0)) * CFrame.Angles(0, st * 0.8, math.rad(us.BasePos.X > 0 and -22 or 22))
+			end
+		end
+	end
+
+	task.delay(7.2, function()
+		if self.Destroyed or self.StateToken ~= myToken then
+			return
+		end
+		self:_setOuterBladeTrails(false)
+		self.AuroraBeam.Transparency = NumberSequence.new(0.84)
+		if self.AmbientSnow then
+			self.AmbientSnow.Speed = NumberRange.new(1.0, 2.6)
+			self.AmbientSnow.Rate = 16
+		end
+		for _, gr in ipairs(giantRings) do
+			if gr.Part and gr.Part.Parent then
+				self:_trackTween(TweenService:Create(gr.Part, TweenInfo.new(1.1), { Transparency = 1 }))
+			end
+		end
+		for _, seg in ipairs(haloSegs) do
+			if seg and seg.Parent then
+				self:_trackTween(TweenService:Create(seg, TweenInfo.new(1.1), { Transparency = 1 }))
+			end
+		end
+		for _, us in ipairs(ultShards) do
+			if us.Part and us.Part.Parent then
+				self:_trackTween(TweenService:Create(us.Part, TweenInfo.new(1.1), { Transparency = 1 }))
+			end
+		end
+	end)
+
+	task.delay(8.5, function()
+		self._activeUltimateUpdate = nil
+		self._ultHaloWeld = nil
+		self:_clearList(self.TempUltimateObjects)
+		if not self.Destroyed and self.StateToken == myToken then
+			self.State = "Idle"
+		end
+	end)
+end
+
+-- ----------------------------------------------------------------------------
+-- 9. DISMISS ANIMATION (~3.0 SECONDS)
+-- ----------------------------------------------------------------------------
+function FrostbornWingsFX:PlayDismiss(onComplete)
+	if self.Destroyed then
+		return
+	end
+	self._activeSpecialUpdate = nil
+	self._activeUltimateUpdate = nil
+	self:_clearList(self.TempSummonObjects)
+	self:_clearList(self.TempAbilityObjects)
+	self:_clearList(self.TempUltimateObjects)
+
+	self.StateToken += 1
+	local myToken = self.StateToken
+	self.State = "Dismiss"
+	self.StateTime = 0
+
+	self:_setOuterBladeTrails(false)
+	self.AuroraBeam.Enabled = false
+
+	self:_emitWave(PALETTE.GlacierWhite, 42, 0.75)
+	if self.AmbientSnow then
+		self.AmbientSnow:Emit(50)
+	end
+
+	local sc = self.Scale
+	for k = 1, 2 do
+		local cRing = makePart(self.AuroraFolder, "DismissCollapseRing_" .. k, Vector3.new(0.3, 0.3, 0.3), PALETTE.FrozenCyan, Enum.Material.Neon, 0.15, Enum.PartType.Cylinder)
+		local cMesh = addMesh(cRing, Enum.MeshType.Cylinder, Vector3.new(0.08, (32 + k * 14) * sc, (32 + k * 14) * sc))
+		weldPart(self.CorePivot, cRing, CFrame.Angles(math.rad((k == 1) and 15 or -15), 0, math.rad(90)))
+		table.insert(self.TempAbilityObjects, cRing)
+		self:_trackTween(TweenService:Create(cMesh, TweenInfo.new(2.2, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
+			Scale = Vector3.new(0.08, 0.2, 0.2),
+		}))
+		self:_trackTween(TweenService:Create(cRing, TweenInfo.new(2.3), { Transparency = 1 }))
+	end
+
+	task.delay(3.0, function()
+		if self.StateToken == myToken and onComplete then
+			onComplete()
+		end
+	end)
+end
+
+-- ----------------------------------------------------------------------------
+-- 10. SINGLE SHARED RENDERSTEPPED LOOP
+-- ----------------------------------------------------------------------------
+function FrostbornWingsFX:_bindEventsAndLoop()
+	local humConn = self.Humanoid.StateChanged:Connect(function(_, newState)
+		if self.Destroyed then
+			return
+		end
+		if newState == Enum.HumanoidStateType.Jumping then
+			self.AirborneState = "Jump"
+			if self.State == "Idle" or self.State == "Glide" then
+				self.State = "Glide"
+				if self.AmbientSnow then
+					self.AmbientSnow:Emit(20)
+				end
+			end
+		elseif newState == Enum.HumanoidStateType.Freefall or newState == Enum.HumanoidStateType.Flying then
+			self.AirborneState = "Fall"
+			if self.State == "Idle" then
+				self.State = "Glide"
+			end
+		elseif newState == Enum.HumanoidStateType.Landed then
+			if self.AirborneState ~= "Ground" then
+				self.AirborneState = "Ground"
+				self.LandingBeatAlpha = 1
+				if self.State == "Glide" then
+					self.State = "Idle"
+				end
+				self:_emitWave(PALETTE.FrostGlow, 34, 0.65, true)
+			end
+		end
+	end)
+	table.insert(self.Connections, humConn)
+
+	local stepConn = RunService.RenderStepped:Connect(function(dt)
+		if self.Destroyed or not self.Model or not self.Model.Parent or not self.PlayerAnchor or not self.PlayerAnchor.Parent then
+			self:Destroy()
+			return
+		end
+
+		local safeDt = math.min(dt, 0.05)
+		self.GlobalTime += safeDt
+		self.StateTime += safeDt
+		local t = self.GlobalTime
+		local sc = self.Scale
+		local bSc = self.BaseScale
+
+		local vel = self.PlayerAnchor.AssemblyLinearVelocity
+		local horizSpeed = Vector3.new(vel.X, 0, vel.Z).Magnitude
+		local isMovingFast = (horizSpeed > 12) or (math.abs(vel.Y) > 8)
+
+		local hoverY = math.sin(t * 1.9) * 0.12 * bSc
+		local desiredCF = self.PlayerAnchor.CFrame * CFrame.new(0, 1.2 * bSc + hoverY, 1.15 * bSc)
+		local followAlpha = math.clamp(safeDt * 12, 0.08, 0.55)
+		self.CurrentCF = self.CurrentCF:Lerp(desiredCF, followAlpha)
+		self.WingRoot.CFrame = self.CurrentCF
+
+		local enableMoveTrails = isMovingFast and (self.State == "Idle" or self.State == "Glide")
+		for _, tr in ipairs(self.WingTipTrails) do
+			tr.Enabled = enableMoveTrails
+		end
+		if self.AmbientSnow and self.State ~= "Ultimate" then
+			if isMovingFast then
+				local backDir = -self.PlayerAnchor.CFrame.LookVector * 4.5
+				self.AmbientSnow.Acceleration = Vector3.new(backDir.X, -1.2, backDir.Z)
+			else
+				self.AmbientSnow.Acceleration = Vector3.new(0, -1.8, 0)
+			end
+		end
+
+		local targetMoveTilt = isMovingFast and math.clamp(horizSpeed / 26, 0, 1) or 0
+		self.MoveTilt += (targetMoveTilt - self.MoveTilt) * math.clamp(safeDt * 6, 0, 1)
+
+		if self.LandingBeatAlpha > 0 then
+			self.LandingBeatAlpha = math.max(0, self.LandingBeatAlpha - safeDt * 2.6)
+		end
+
+		if self.State == "Idle" and t >= self.NextIdleAdjust then
+			self.NextIdleAdjust = t + math.random(5, 9)
+			self.IdleAdjustAlpha = 1
+		end
+		if self.IdleAdjustAlpha > 0 then
+			self.IdleAdjustAlpha = math.max(0, self.IdleAdjustAlpha - safeDt * 0.7)
+		end
+
+		local targetFold = (self.State == "Fold") and 1 or 0
+		if self.State == "Special" and self.StateTime < 1.35 then
+			targetFold = math.clamp(self.StateTime / 1.2, 0, 0.92)
+		elseif self.State == "Ultimate" and self.StateTime < 1.4 then
+			targetFold = math.clamp(self.StateTime / 1.3, 0, 0.85)
+		end
+		self.FoldBlend += (targetFold - self.FoldBlend) * math.clamp(safeDt * 5.2, 0, 1)
+
+		local baseOpenL = math.rad(-14)
+		local baseOpenR = math.rad(14)
+		local breathL = math.sin(t * 1.85) * 0.08
+		local breathR = math.sin(t * 1.85 + 0.35) * 0.08
+		local idleLift = math.sin(self.IdleAdjustAlpha * math.pi) * 0.14
+		local landDrop = math.sin(self.LandingBeatAlpha * math.pi) * -0.28
+
+		local extraSpread = (self.MoveTilt * 0.22) + idleLift
+		local extraLift = (self.MoveTilt * -0.14) + landDrop
+		local tipFlex = math.sin(t * 2.2) * 0.08
+
+		if self.State == "Summon" then
+			local expAlpha = math.clamp((self.StateTime - 4.2) / 1.3, 0, 1)
+			local easeExp = 1 - math.pow(1 - expAlpha, 3)
+			self.FoldBlend = 1 - easeExp
+			extraLift = easeExp * 0.12
+		elseif self.State == "Glide" then
+			extraSpread = (self.AirborneState == "Jump") and 0.32 or 0.26
+			extraLift = (self.AirborneState == "Fall") and 0.20 or 0.08
+			tipFlex = math.sin(t * 3.8) * 0.12
+		elseif self.State == "Special" then
+			if self.StateTime >= 1.35 then
+				local burstP = math.clamp((self.StateTime - 1.35) / 1.8, 0, 1)
+				extraSpread = math.sin(burstP * math.pi) * 0.42
+				extraLift = math.sin(burstP * math.pi) * 0.18
+			end
+		elseif self.State == "Ultimate" then
+			if self.StateTime >= 1.4 and self.StateTime < 7.2 then
+				local pRise = math.clamp((self.StateTime - 1.4) / 1.4, 0, 1)
+				extraSpread = 0.45 * pRise
+				extraLift = (self.StateTime >= 2.8) and (0.32 * pRise) or (0.14 * pRise)
+			end
+		end
+
+		local foldYawL = math.rad(-72)
+		local foldYawR = math.rad(72)
+		local curYawL = (baseOpenL + extraSpread) * (1 - self.FoldBlend) + foldYawL * self.FoldBlend
+		local curYawR = (baseOpenR - extraSpread) * (1 - self.FoldBlend) + foldYawR * self.FoldBlend
+		local tiltBack = math.rad(-14 * self.MoveTilt)
+
+		self.LeftShoulderWeld.C0 = CFrame.new(-0.72 * sc, 0.35 * sc, 0.08 * sc)
+			* CFrame.Angles(tiltBack, curYawL, (breathL + extraLift) * (1 - self.FoldBlend * 0.7))
+		self.RightShoulderWeld.C0 = CFrame.new(0.72 * sc, 0.35 * sc, 0.08 * sc)
+			* CFrame.Angles(tiltBack, curYawR, -(breathR + extraLift) * (1 - self.FoldBlend * 0.7))
+
+		self.LeftMidWeld.C0 = self.LeftMidBaseC0 * CFrame.Angles(0, math.rad(-26 * self.FoldBlend), tipFlex * (1 - self.FoldBlend))
+		self.RightMidWeld.C0 = self.RightMidBaseC0 * CFrame.Angles(0, math.rad(26 * self.FoldBlend), -tipFlex * (1 - self.FoldBlend))
+
+		local coreSpeed = (self.State == "Ultimate") and 2.8 or ((self.State == "Special") and 2.2 or 1.0)
+		self.DiamondSpinWeld.C0 = CFrame.Angles(math.sin(t * 1.1) * 0.12, t * 0.9 * coreSpeed, 0)
+
+		for _, cf in ipairs(self.CoreFragments) do
+			local bob = math.sin(t * 2.4 + cf.Index) * 0.12 * sc
+			cf.Weld.C0 = cf.BaseC0 * CFrame.new(0, bob, 0)
+		end
+
+		for _, r in ipairs(self.CoreRings) do
+			r.Weld.C0 = r.BaseTilt * CFrame.Angles(0, 0, t * r.Speed * coreSpeed)
+		end
+
+		for _, sh in ipairs(self.CoreShards) do
+			local a = sh.Phase + t * sh.Speed * coreSpeed
+			sh.Weld.C0 = CFrame.new(math.cos(a) * sh.Radius, sh.BaseY + math.sin(t * 2.5 + sh.Phase) * 0.25 * sc, math.sin(a) * sh.Radius)
+				* CFrame.Angles(t * 2.0, a, 0)
+		end
+
+		if self.State == "Ultimate" then
+			self.InnerCoreCrystal.Color = PALETTE.GlacierWhite
+			self.CentralCyanPoint.Color = PALETTE.GlacierWhite
+			self.CoreLight.Color = PALETTE.GlacierWhite
+			self.CoreLight.Brightness = 3.2
+		elseif self.State == "Special" then
+			self.CoreLight.Color = PALETTE.FrostGlow
+			self.CoreLight.Brightness = 2.9
+		elseif self.State == "Dismiss" then
+			self.CoreLight.Brightness = math.max(0, 1.45 * (1 - self.StateTime / 2.2))
+		else
+			self.InnerCoreCrystal.Color = PALETTE.GlacierWhite
+			self.CentralCyanPoint.Color = PALETTE.FrozenCyan
+			self.CoreLight.Color = PALETTE.FrozenCyan
+			self.CoreLight.Brightness = 1.4 + math.sin(t * 2.6) * 0.3
+		end
+
+		local veinSpeed = (self.State == "Special" or self.State == "Ultimate") and 7.2 or 3.4
+
+		if self.State ~= "Summon" and self.State ~= "Dismiss" then
+			for _, pf in ipairs(self.PrimaryFeathers) do
+				local phase = t * 2.4 + pf.Index * 0.42 + (pf.Side == 1 and 0.4 or 0)
+				local flex = math.sin(phase) * 0.045 * (1 - self.FoldBlend * 0.5)
+				local foldOffset = CFrame.Angles(0, pf.Side * math.rad(-14 * self.FoldBlend), pf.Side * math.rad(-10 * self.FoldBlend))
+				pf.RootWeld.C0 = pf.BaseC0 * foldOffset * CFrame.Angles(0, 0, pf.Side * flex)
+
+				local pulse = (math.sin(t * veinSpeed - pf.OrderFrac * 4.8) + 1) * 0.5
+				local veinCol
+				if pulse > 0.65 then
+					veinCol = PALETTE.FrozenCyan:Lerp(PALETTE.GlacierWhite, (pulse - 0.65) / 0.35)
+				else
+					veinCol = PALETTE.CrystalBlue:Lerp(PALETTE.FrozenCyan, pulse / 0.65)
+				end
+
+				for _, vp in ipairs(pf.Veins) do
+					vp.Color = veinCol
+				end
+				pf.Node.Color = PALETTE.FrozenCyan:Lerp(PALETTE.GlacierWhite, pulse)
+				pf.Tip.Color = (self.State == "Ultimate") and PALETTE.GlacierWhite or PALETTE.FrozenCyan:Lerp(PALETTE.FrostGlow, pulse * 0.55)
+			end
+
+			for _, sf in ipairs(self.SecondaryFeathers) do
+				local delayFlex = math.sin(t * 2.4 - 0.55 + sf.Index * 0.48) * 0.04
+				sf.RootWeld.C0 = sf.BaseC0 * CFrame.Angles(0, 0, sf.Side * delayFlex)
+			end
+
+			for _, ob in ipairs(self.OuterBlades) do
+				local bladeFlex = math.sin(t * 2.1 + ob.Index * 0.6) * 0.055
+				local leadFold = math.clamp(self.FoldBlend * 1.25, 0, 1)
+				ob.RootWeld.C0 = ob.BaseC0 * CFrame.Angles(0, ob.Side * math.rad(-18 * leadFold), ob.Side * bladeFlex)
+			end
+
+			for _, lf in ipairs(self.LowerFeathers) do
+				local osc = math.sin(t * 2.9 + lf.Index * 0.85) * 0.09
+				local moveAlign = math.rad(-18 * self.MoveTilt)
+				lf.RootWeld.C0 = lf.BaseC0 * CFrame.Angles(moveAlign, 0, lf.Side * osc)
+			end
+		end
+
+		if self.State == "Summon" then
+			local st = self.StateTime
+			for _, rec in ipairs(self.AllParts) do
+				local startT, dur = 0.0, 0.55
+				if rec.Group == "Core" or rec.Group == "CoreRing" then
+					startT, dur = 0.05, 0.65
+				elseif rec.Group == "Frame" then
+					startT, dur = 0.8 + rec.OrderFrac * 0.65, 0.45
+				elseif rec.Group == "Primary" then
+					startT, dur = 1.8 + rec.OrderFrac * 1.15, 0.38
+				elseif rec.Group == "Secondary" or rec.Group == "OuterBlade" or rec.Group == "Lower" then
+					startT, dur = 3.2 + rec.OrderFrac * 0.65, 0.42
+				elseif rec.Group == "Vein" then
+					startT, dur = 3.5 + rec.OrderFrac * 0.6, 0.35
+				elseif rec.Group == "OuterRing" then
+					startT, dur = 4.2, 0.75
+				end
+
+				local p = math.clamp((st - startT) / dur, 0, 1)
+				if p <= 0 then
+					rec.Part.Transparency = 1
+				else
+					local ease = 1 - math.pow(1 - p, 3)
+					rec.Part.Transparency = 1 - ((1 - rec.BaseTrans) * ease)
+
+					if rec.Weld and rec.BaseC0 and (rec.Group == "Primary" or rec.Group == "Frame" or rec.Group == "OuterBlade") then
+						rec.Weld.C0 = rec.BaseC0 * CFrame.new(rec.FlyOffset * (1 - ease))
+					end
+
+					if p > 0.86 and not rec.Flashed and rec.Group == "Primary" then
+						rec.Flashed = true
+						rec.Part.Color = PALETTE.FrozenCyan
+					else
+						rec.Part.Color = rec.BaseColor:Lerp(PALETTE.GlacierWhite, (1 - p) * 0.45)
+					end
+				end
+			end
+		elseif self.State == "Dismiss" then
+			local st = self.StateTime
+			for idx, rec in ipairs(self.AllParts) do
+				local cut = (rec.Group == "Vein") and 0.15 or (0.45 + rec.OrderFrac * 0.4)
+				local p = math.clamp((st - cut) / 2.1, 0, 1)
+				if p > 0 then
+					rec.Part.Transparency = math.clamp(rec.BaseTrans + p * 1.15, 0, 1)
+					if rec.Weld and rec.BaseC0 and rec.Group ~= "Core" then
+						local driftX = math.sin(st * 2.4 + idx) * 1.5 * sc * p
+						local driftY = p * 5.2 * sc
+						local driftZ = math.cos(st * 2.0 + idx) * 1.2 * sc * p
+						rec.Weld.C0 = rec.BaseC0 * CFrame.new(driftX, driftY, driftZ) * CFrame.Angles(p * 1.4, p * 2.2, 0)
+					end
+				end
+			end
+		end
+
+		if self._activeSpecialUpdate and self.State == "Special" then
+			self._activeSpecialUpdate(self.StateTime)
+		end
+		if self._activeUltimateUpdate and self.State == "Ultimate" then
+			self._activeUltimateUpdate(self.StateTime)
+		end
+	end)
+	table.insert(self.Connections, stepConn)
+end
+
+-- ----------------------------------------------------------------------------
+-- 11. COMPLETE CLEANUP
+-- ----------------------------------------------------------------------------
+function FrostbornWingsFX:Destroy()
+	if self.Destroyed then
+		return
+	end
+	self.Destroyed = true
+	self.StateToken += 1
+	self._activeSpecialUpdate = nil
+	self._activeUltimateUpdate = nil
+
+	for i = #self.Connections, 1, -1 do
+		local c = self.Connections[i]
+		if c and c.Connected then
+			pcall(function()
+				c:Disconnect()
+			end)
+		end
+		self.Connections[i] = nil
+	end
+
+	for i = #self.ActiveTweens, 1, -1 do
+		local tw = self.ActiveTweens[i]
+		if tw then
+			pcall(function()
+				tw:Cancel()
+			end)
+		end
+		self.ActiveTweens[i] = nil
+	end
+
+	for i = #self.Emitters, 1, -1 do
+		local e = self.Emitters[i]
+		if e and e.Emitter then
+			pcall(function()
+				e.Emitter.Enabled = false
+				e.Emitter.Rate = 0
+			end)
+		end
+		self.Emitters[i] = nil
+	end
+
+	for i = #self.Trails, 1, -1 do
+		local tr = self.Trails[i]
+		if tr then
+			pcall(function()
+				tr.Enabled = false
+			end)
+		end
+		self.Trails[i] = nil
+	end
+	for i = #self.Beams, 1, -1 do
+		local bm = self.Beams[i]
+		if bm then
+			pcall(function()
+				bm.Enabled = false
+			end)
+		end
+		self.Beams[i] = nil
+	end
+
+	self:_clearList(self.TempSummonObjects)
+	self:_clearList(self.TempAbilityObjects)
+	self:_clearList(self.TempUltimateObjects)
+
+	if self.Model and self.Model.Parent then
+		pcall(function()
+			self.Model:Destroy()
+		end)
+	end
+
+	self.Model = nil
+	self.AllParts = {}
+	self.PrimaryFeathers = {}
+	self.SecondaryFeathers = {}
+	self.OuterBlades = {}
+	self.LowerFeathers = {}
+	self.CoreRings = {}
+	self.CoreShards = {}
+	self.CoreFragments = {}
+	self.WingTipTrails = {}
+	self.OuterBladeTrails = {}
+end
+
+-- ----------------------------------------------------------------------------
+-- 12. CHARFX REGISTRATION & MANAGER INTEGRATION
+-- ----------------------------------------------------------------------------
+local Manager = {
+	ActiveFX = nil,
+	Equipped = false,
+	RespawnConn = nil,
+	RemovingConn = nil,
+	Gui = nil,
+	GuiConns = {},
+}
+
+function Manager.Equip(options)
+	Manager.Unequip(true)
+	Manager.Equipped = not (options and options.IsPreview == true)
+	local char = LocalPlayer.Character
+	if char then
+		Manager.ActiveFX = FrostbornWingsFX.new(char, options)
+	end
+	return Manager.ActiveFX
+end
+
+function Manager.Unequip(immediate)
+	Manager.Equipped = false
+	local fx = Manager.ActiveFX
+	Manager.ActiveFX = nil
+	if not fx then
+		return
+	end
+	if immediate then
+		fx:Destroy()
+	else
+		fx:PlayDismiss(function()
+			fx:Destroy()
+		end)
+	end
+end
+
+function Manager.Preview30s()
+	return Manager.Equip({ IsPreview = true, PreviewSeconds = FX_ENTRY.PreviewDuration })
+end
+
+function Manager.Fold()
+	if Manager.ActiveFX and not Manager.ActiveFX.Destroyed then
+		Manager.ActiveFX:PlayFold()
+	end
+end
+
+function Manager.FrostNova()
+	if Manager.ActiveFX and not Manager.ActiveFX.Destroyed then
+		Manager.ActiveFX:PlayFrostNova()
+	end
+end
+
+function Manager.AbsoluteZero()
+	if Manager.ActiveFX and not Manager.ActiveFX.Destroyed then
+		Manager.ActiveFX:PlayAbsoluteZero()
+	end
+end
+
+local function integrateWithCharFX()
+	local hosts = { _G.CharFX, shared.CharFX, (_G.Z100 and _G.Z100.CharFX) }
+	for _, host in ipairs(hosts) do
+		if typeof(host) == "table" then
+			if typeof(host.Catalog) == "table" then
+				host.Catalog[FX_ENTRY.Id] = FX_ENTRY
+			end
+			if typeof(host.RegisterFX) == "function" then
+				pcall(host.RegisterFX, FX_ENTRY.Id, {
+					Meta = FX_ENTRY,
+					Equip = function(_, opts)
+						return Manager.Equip(opts)
+					end,
+					Unequip = function()
+						Manager.Unequip(false)
+					end,
+					Preview = function()
+						return Manager.Preview30s()
+					end,
+					Fold = function()
+						Manager.Fold()
+					end,
+					Special = function()
+						Manager.FrostNova()
+					end,
+					Ultimate = function()
+						Manager.AbsoluteZero()
+					end,
+				})
+			end
+		end
+	end
+end
+integrateWithCharFX()
+
+Manager.RemovingConn = LocalPlayer.CharacterRemoving:Connect(function()
+	if Manager.ActiveFX then
+		Manager.ActiveFX:Destroy()
+		Manager.ActiveFX = nil
+	end
+end)
+
+Manager.RespawnConn = LocalPlayer.CharacterAdded:Connect(function(newChar)
+	if Manager.ActiveFX then
+		Manager.ActiveFX:Destroy()
+		Manager.ActiveFX = nil
+	end
+	if Manager.Equipped then
+		task.wait(0.3)
+		if Manager.Equipped and newChar and newChar.Parent then
+			Manager.ActiveFX = FrostbornWingsFX.new(newChar, { IsPreview = false })
+		end
+	end
+end)
+
+-- ----------------------------------------------------------------------------
+-- 13. COMPACT DRAGGABLE TEST CONTROL PANEL
+-- ----------------------------------------------------------------------------
+local function buildControlPanel()
+	local parent = getSafeGuiParent()
+	local sg = Instance.new("ScreenGui")
+	sg.Name = "CharFX_FrostbornAurelionPanel"
+	sg.ResetOnSpawn = false
+	sg.IgnoreGuiInset = true
+	sg.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+	sg.Parent = parent
+	Manager.Gui = sg
+
+	local panel = Instance.new("Frame")
+	panel.Name = "FrostbornPanel"
+	panel.Size = UDim2.new(0, 230, 0, 224)
+	panel.Position = UDim2.new(0.02, 0, 0.25, 0)
+	panel.BackgroundColor3 = Color3.fromRGB(9, 17, 36)
+	panel.BackgroundTransparency = 0.08
+	panel.BorderSizePixel = 0
+	panel.Active = true
+	panel.Parent = sg
+	Instance.new("UICorner", panel).CornerRadius = UDim.new(0, 12)
+
+	local stroke = Instance.new("UIStroke")
+	stroke.Color = PALETTE.FrozenCyan
+	stroke.Thickness = 1.4
+	stroke.Parent = panel
+
+	local header = Instance.new("Frame")
+	header.Name = "DragHeader"
+	header.Size = UDim2.new(1, 0, 0, 30)
+	header.BackgroundColor3 = PALETTE.DeepIce
+	header.BackgroundTransparency = 0.35
+	header.BorderSizePixel = 0
+	header.Parent = panel
+	Instance.new("UICorner", header).CornerRadius = UDim.new(0, 12)
+
+	local icon = Instance.new("Frame")
+	icon.Name = "CrystalIcon"
+	icon.Size = UDim2.new(0, 11, 0, 11)
+	icon.Position = UDim2.new(0, 12, 0.5, -5)
+	icon.Rotation = 45
+	icon.BackgroundColor3 = PALETTE.FrozenCyan
+	icon.BorderSizePixel = 0
+	icon.Parent = header
+	local iconStroke = Instance.new("UIStroke")
+	iconStroke.Color = PALETTE.GlacierWhite
+	iconStroke.Thickness = 1.1
+	iconStroke.Parent = icon
+
+	local title = Instance.new("TextLabel")
+	title.Size = UDim2.new(1, -38, 1, 0)
+	title.Position = UDim2.new(0, 30, 0, 0)
+	title.BackgroundTransparency = 1
+	title.Text = "FROSTBORN AURELION"
+	title.TextColor3 = PALETTE.GlacierWhite
+	title.Font = Enum.Font.GothamBlack
+	title.TextSize = 12
+	title.TextXAlignment = Enum.TextXAlignment.Left
+	title.Parent = header
+
+	local dragging, dragStart, startPos = false, Vector2.zero, panel.Position
+	table.insert(Manager.GuiConns, header.InputBegan:Connect(function(inp)
+		if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+			dragging = true
+			dragStart = inp.Position
+			startPos = panel.Position
+		end
+	end))
+	table.insert(Manager.GuiConns, UserInputService.InputChanged:Connect(function(inp)
+		if dragging and (inp.UserInputType == Enum.UserInputType.MouseMovement or inp.UserInputType == Enum.UserInputType.Touch) then
+			local d = inp.Position - dragStart
+			panel.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
+		end
+	end))
+	table.insert(Manager.GuiConns, UserInputService.InputEnded:Connect(function(inp)
+		if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+			dragging = false
+		end
+	end))
+
+	local grid = Instance.new("Frame")
+	grid.Size = UDim2.new(1, -14, 1, -38)
+	grid.Position = UDim2.new(0, 7, 0, 35)
+	grid.BackgroundTransparency = 1
+	grid.Parent = panel
+
+	local layout = Instance.new("UIListLayout")
+	layout.Padding = UDim.new(0, 4)
+	layout.SortOrder = Enum.SortOrder.LayoutOrder
+	layout.Parent = grid
+
+	local function addBtn(label, baseCol, hoverCol, onClick)
+		local btn = Instance.new("TextButton")
+		btn.Size = UDim2.new(1, 0, 0, 22)
+		btn.BackgroundColor3 = baseCol
+		btn.Text = label
+		btn.TextColor3 = PALETTE.GlacierWhite
+		btn.Font = Enum.Font.GothamBold
+		btn.TextSize = 11
+		btn.AutoButtonColor = false
+		btn.Parent = grid
+		Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 6)
+
+		local bStroke = Instance.new("UIStroke")
+		bStroke.Color = PALETTE.CrystalBlue
+		bStroke.Thickness = 1
+		bStroke.Transparency = 0.5
+		bStroke.Parent = btn
+
+		table.insert(Manager.GuiConns, btn.MouseEnter:Connect(function()
+			TweenService:Create(btn, TweenInfo.new(0.14), { BackgroundColor3 = hoverCol }):Play()
+		end))
+		table.insert(Manager.GuiConns, btn.MouseLeave:Connect(function()
+			TweenService:Create(btn, TweenInfo.new(0.14), { BackgroundColor3 = baseCol }):Play()
+		end))
+		table.insert(Manager.GuiConns, btn.MouseButton1Click:Connect(onClick))
+	end
+
+	addBtn("[ EQUIP ]", PALETTE.DeepGlacier, PALETTE.FrozenCyan, function()
+		Manager.Equip({ IsPreview = false })
+	end)
+	addBtn("[ UNEQUIP ]", Color3.fromRGB(22, 46, 78), PALETTE.DeepGlacier, function()
+		Manager.Unequip(false)
+	end)
+	addBtn("[ 30s PREVIEW ]", Color3.fromRGB(24, 68, 118), PALETTE.AuroraBlue, function()
+		Manager.Preview30s()
+	end)
+	addBtn("[ FOLD WINGS ]", Color3.fromRGB(20, 58, 96), PALETTE.CrystalBlue, function()
+		Manager.Fold()
+	end)
+	addBtn("[ FROST NOVA ]", Color3.fromRGB(18, 92, 148), PALETTE.FrozenCyan, function()
+		Manager.FrostNova()
+	end)
+	addBtn("[ ABSOLUTE ZERO ]", Color3.fromRGB(48, 86, 180), PALETTE.AuroraBlue, function()
+		Manager.AbsoluteZero()
+	end)
+	addBtn("[ DESTROY ALL ]", Color3.fromRGB(98, 24, 42), Color3.fromRGB(155, 36, 62), function()
+		Manager.DestroyAll()
+	end)
+end
+
+function Manager.DestroyAll()
+	if Manager.RespawnConn and Manager.RespawnConn.Connected then
+		pcall(function()
+			Manager.RespawnConn:Disconnect()
+		end)
+		Manager.RespawnConn = nil
+	end
+	if Manager.RemovingConn and Manager.RemovingConn.Connected then
+		pcall(function()
+			Manager.RemovingConn:Disconnect()
+		end)
+		Manager.RemovingConn = nil
+	end
+	for i = #Manager.GuiConns, 1, -1 do
+		local c = Manager.GuiConns[i]
+		if c and c.Connected then
+			pcall(function()
+				c:Disconnect()
+			end)
+		end
+		Manager.GuiConns[i] = nil
+	end
+	Manager.Unequip(true)
+	if Manager.Gui and Manager.Gui.Parent then
+		pcall(function()
+			Manager.Gui:Destroy()
+		end)
+		Manager.Gui = nil
+	end
+	_G[GLOBAL_KEY] = nil
+end
+
+_G[GLOBAL_KEY] = Manager
+
+buildControlPanel()
+Manager.Equip({ IsPreview = false })
